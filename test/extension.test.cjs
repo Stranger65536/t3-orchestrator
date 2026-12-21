@@ -8,11 +8,11 @@ const root = join(__dirname, "..");
 const read = (file) => readFileSync(join(root, file), "utf8");
 const manifest = JSON.parse(read("plugin.json"));
 const program = manifest.entries.web.map(read).join("\n");
-const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "originalPrompt", "composerBridge", "ThreadControls", "validatePreset", "selectedRole", "defaultTarget", "roleFromTitle", "composerAttachGroup", "TargetPicker", "effortChoices", "environmentItem", "symbols"];
+const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "originalPrompt", "composerBridge", "ThreadControls", "validatePreset", "selectedRole", "defaultTarget", "roleFromTitle", "composerAttachGroup", "TargetPicker", "effortChoices", "environmentItem", "symbols","switchModel","modelOptions","isEffort"];
 const registrations = [];
 const settings = [];
 let storedPresets;
-const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, composerBridge, ThreadControls, validatePreset, selectedRole, defaultTarget, roleFromTitle, composerAttachGroup, TargetPicker, effortChoices, environmentItem, symbols } = compileFunction(
+const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, composerBridge, ThreadControls, validatePreset, selectedRole, defaultTarget, roleFromTitle, composerAttachGroup, TargetPicker, effortChoices, environmentItem, symbols,switchModel,modelOptions,isEffort } = compileFunction(
   `${program}\nreturn { ${output.join(", ")} };`,
   ["host"],
 )({
@@ -337,22 +337,21 @@ test("the model picker replaces model-specific variants when the selected model 
   ];
   const providers = [{ instanceId: "codex", displayName: "Codex", models }, catalog[2]];
   let target = { instanceId: "codex", model: "sol", options: { reasoningEffort: "high", serviceTier: "ultrafast" } };
-  function nodes(tree) {
-    return Array.isArray(tree) ? tree.flatMap(nodes)
-      : tree && typeof tree === "object" ? [tree, ...tree.children.flatMap(nodes)] : [];
-  }
-  const render = () => nodes(TargetPicker({ target, providers, close() {}, change: (next) => { target = next; } }));
-  const variantGroup = (tree, id) => tree.find((node) => node.props?.role === "group" && node.props["aria-label"] === id);
-  assert.ok(variantGroup(render(), "Speed").children.flat().some((button) => button.children.includes("Ultrafast")));
-  render().find((node) => node.tag === "button" && node.children.some((child) => child?.children?.includes("Astra"))).props.onClick();
-  assert.deepEqual(target, {
-    instanceId: "codex", model: "astra", options: { reasoningEffort: "low", serviceTier: "default", responseMode: "concise" },
-  });
-  assert.ok(!variantGroup(render(), "Speed").children.flat().some((button) => button.children.includes("Ultrafast")));
-  assert.ok(variantGroup(render(), "responseMode"));
-  target = defaultTarget("opencode", catalog[2].models[0]);
-  assert.ok(variantGroup(render(), "Variant"));
-  assert.equal(variantGroup(render(), "Speed"), undefined);
+  const picker=TargetPicker({target,providers,close(){},change(){}});
+  const rows=picker.children[1].children[0];
+  assert.deepEqual(rows.map(row=>row.props.key),["sol","astra"]);
+  assert.equal(JSON.stringify(picker).includes("Ultrafast"),false);
+  const changed=switchModel(target,models[1]);
+  assert.deepEqual(changed.options,{reasoningEffort:"low",serviceTier:"default",responseMode:"concise"});
+  assert.equal(switchModel({...target,options:{serviceTier:"priority"}},models[1]).options.serviceTier,"priority");
+});
+
+test("OpenCode reasoning uses variant on the wire and Claude speed uses named choices",()=>{
+  const model=catalog[2].models[0];
+  assert.ok(isEffort(modelOptions(model)[0]));
+  assert.equal(modelOptions(model)[0].id,"variant");
+  const options=modelOptions({options:[{id:"fastMode",type:"boolean"},{id:"other",type:"boolean"}]});
+  assert.deepEqual(options.map(o=>o.choices.map(c=>c.label)),[["Standard","Fast"]]);
 });
 
 test("the composer selects the attachment group rather than the model cluster", () => {
@@ -370,13 +369,18 @@ test("effort scrubbing clamps to catalog choices and keyboard focus follows sele
   let captured;
   const rail = {
     getBoundingClientRect: () => ({ top: 20, height: 96 }),
+    parentElement:{querySelectorAll:()=>[]},style:{setProperty(){},removeProperty(){}},querySelector:()=>null,releasePointerCapture:()=>{captured=null},
     setPointerCapture: (id) => { captured = id; },
     hasPointerCapture: (id) => captured === id,
   };
-  const pointer = { currentTarget: rail, button: 0, isPrimary: true, pointerId: 1, clientY: 0 };
+  const pointer = { currentTarget: rail, button: 0, isPrimary: true, pointerId: 1, clientY: 0,preventDefault(){} };
   track.onPointerMove(pointer);
   track.onPointerDown(pointer);
+  track.onPointerUp({...pointer,type:"pointerup"});
+  track.onPointerDown(pointer);
   track.onPointerMove({ ...pointer, clientY: 150 });
+  assert.deepEqual(selected,["max"]);
+  track.onPointerUp({...pointer,type:"pointerup",clientY:150});
   assert.deepEqual(selected, ["max", "medium"]);
   let focus = 1;
   const buttons = items.map((_, i) => ({ focus: () => { focus = i; } }));

@@ -36,7 +36,7 @@ const symbols = {
   turbo: "M11 3 2 14h6l-1 7 9-12h-6zM16 4h6M17 17h5M19 11h4",
 };
 
-function glyph(id) {
+function glyph(id, shimmer = false) {
   if (!id) return null;
   const effect = /quick|turbo|ci-helper|codex-only/.test(id)
     ? "dash"
@@ -51,6 +51,7 @@ function glyph(id) {
       key: id,
       className: "t3o-icon",
       "data-icon": id,
+      style: { "--tone": [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 0) },
       "data-effect": effect,
       viewBox: "0 0 24 24",
       width: 16,
@@ -62,7 +63,13 @@ function glyph(id) {
       strokeLinejoin: "round",
       "aria-hidden": true,
     },
-    h("path", { d: Object.hasOwn(symbols, id) ? symbols[id] : symbols.layers })
+    h("path", { d: Object.hasOwn(symbols, id) ? symbols[id] : symbols.layers }),
+    shimmer &&
+      h("path", {
+        className: "t3o-glint",
+        opacity: 0,
+        d: Object.hasOwn(symbols, id) ? symbols[id] : symbols.layers,
+      })
   );
 }
 
@@ -140,7 +147,7 @@ function Dropdown({ label, current, icon, items, select, disabled, content, kind
         ref: trigger,
         disabled,
         className: "t3-orchestrator-trigger t3o-trigger",
-        title: current,
+
         "aria-label": label + ", " + current,
         "aria-expanded": open,
         "aria-haspopup": content ? "dialog" : "menu",
@@ -149,7 +156,7 @@ function Dropdown({ label, current, icon, items, select, disabled, content, kind
           setOpen(!open);
         },
       },
-      glyph(icon),
+      glyph(icon, kind === "role" || kind === "preset"),
       h("span", null, current),
       glyph("down")
     ),
@@ -174,14 +181,7 @@ function Dropdown({ label, current, icon, items, select, disabled, content, kind
             trigger.current.dataset.pointerMotion = "false";
           },
           onKeyDown: navigate,
-          onBlur: (e) => {
-            if (
-              e.relatedTarget &&
-              !e.currentTarget.contains(e.relatedTarget) &&
-              e.relatedTarget !== trigger.current
-            )
-              e.currentTarget.hidePopover();
-          },
+          onPointerDown: (e) => e.stopPropagation(),
         },
         content
           ? content(close, trigger.current.dataset.pointerMotion === "true")
@@ -198,7 +198,7 @@ function Dropdown({ label, current, icon, items, select, disabled, content, kind
                     select(item.id);
                   },
                 },
-                glyph(item.icon),
+                glyph(item.icon, kind === "role" || kind === "preset"),
                 h("span", null, item.label, item.detail && h("small", null, item.detail)),
                 item.checked && glyph("check")
               )

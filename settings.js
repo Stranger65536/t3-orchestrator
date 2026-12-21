@@ -9,7 +9,7 @@ const laneLabels = {
   visual: "Visual review",
 };
 const effortOptionIds = new Set(["effort", "reasoningEffort", "variant"]);
-const reasoningOptionIds = new Set(["effort", "reasoningEffort"]);
+
 const threadOptionIds = new Set(["agent", "role", "cyberAccessProgram"]);
 const optionLabels = {
   effort: "Effort",
@@ -20,7 +20,18 @@ const optionLabels = {
   fast: "Fast mode",
   speed: "Speed",
 };
-const effortOrder = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra", "ultrathink", "persistent"];
+const effortOrder = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "ultra",
+  "ultrathink",
+  "persistent",
+];
 
 function choiceLabel(value) {
   if (value === "priority") return "Fast";
@@ -31,10 +42,21 @@ function choiceLabel(value) {
   return typeof value === "string" ? value.charAt(0).toUpperCase() + value.slice(1) : value;
 }
 
+function isEffort(option) {
+  return (
+    option.id === "effort" ||
+    option.id === "reasoningEffort" ||
+    (option.id === "variant" && option.choices.some((c) => effortOrder.includes(c.value) && c.value !== "none"))
+  );
+}
+
 function optionChoices(model, descriptor) {
   return optionValues(model, descriptor.id)
     .filter((value) => value !== "auto" && value !== "t3:default" && value !== "")
     .map((value) => {
+      if (typeof value === "boolean" && /^(fastMode|fast)$/i.test(descriptor.id)) {
+        return { value, label: value ? "Fast" : "Standard" };
+      }
       const label = descriptor.options?.find(({ id }) => id === value)?.label;
       return { value, label: label && label !== value ? label : choiceLabel(value) };
     });
@@ -45,7 +67,10 @@ function modelOptions(model) {
   return (model.capabilities?.optionDescriptors ?? model.options ?? [])
     .filter((option) => !threadOptionIds.has(option.id))
     .map((option) => ({ ...option, choices: optionChoices(model, option) }))
-    .filter((option) => option.choices.length > 0);
+    .filter(
+      (option) =>
+        option.choices.length && !option.choices.every((c) => /^(yes|no|on|off|true|false)$/i.test(c.label))
+    );
 }
 
 function defaultTarget(instanceId, model) {
@@ -151,26 +176,6 @@ function modelLabel(model) {
   return model.name ?? model.label ?? modelId(model);
 }
 
-function choiceButtons(label, choices, value, onSelect, className) {
-  return h(
-    "div",
-    { className, role: "group", "aria-label": label },
-    choices.map((choice) =>
-      h(
-        "button",
-        {
-          type: "button",
-          key: String(choice.value),
-          "aria-pressed": choice.value === value,
-          onClick: () => onSelect(choice.value),
-        },
-        glyph(speedIcon(choice.label)),
-        choice.label
-      )
-    )
-  );
-}
-
 function effortChoices(label, items, value, select) {
   const index = items.findIndex((item) => item.value === value);
   const step = (i) => `translateY(calc(${i} * var(--orchestrator-step)))`;
@@ -180,9 +185,25 @@ function effortChoices(label, items, value, select) {
     const rail = event.currentTarget;
     if (!rail.hasPointerCapture(event.pointerId)) return;
     const rect = rail.getBoundingClientRect();
-    const row = Math.floor(((event.clientY - rect.top) * items.length) / rect.height);
-    const next = items[Math.max(0, Math.min(items.length - 1, row))];
-    if (next.value !== value) select(next.value);
+    const size = rect.height / items.length;
+    const position = Math.max(
+      0,
+      Math.min(items.length - 1, (event.clientY - rect.top - rail.grabOffset) / size - 0.5)
+    );
+    rail.style.setProperty("--drag", position * size + "px");
+    rail.preview = Math.round(position);
+    for (const [i, button] of rail.parentElement.querySelectorAll("button").entries()) {
+      button.toggleAttribute("data-preview", i === rail.preview);
+    }
+  }
+  function finish(event) {
+    const rail = event.currentTarget;
+    if (!rail.hasPointerCapture(event.pointerId)) return;
+    if (event.type === "pointerup") scrub(event);
+    rail.releasePointerCapture(event.pointerId);
+    rail.style.removeProperty("--drag");
+    for (const button of rail.parentElement.querySelectorAll("button")) button.removeAttribute("data-preview");
+    if (event.type === "pointerup" && rail.preview !== index) select(items[rail.preview].value);
   }
   return h(
     "div",
@@ -210,10 +231,19 @@ function effortChoices(label, items, value, select) {
         "aria-hidden": true,
         onPointerDown: (event) => {
           if (event.button !== 0 || !event.isPrimary) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
+          event.preventDefault();
+          const rail = event.currentTarget;
+          const thumb = rail.querySelector("em")?.getBoundingClientRect();
+          rail.grabOffset =
+            thumb && event.clientY >= thumb.top && event.clientY <= thumb.bottom
+              ? event.clientY - thumb.top - thumb.height / 2
+              : 0;
+          rail.setPointerCapture(event.pointerId);
           scrub(event);
         },
         onPointerMove: scrub,
+        onPointerUp: finish,
+        onPointerCancel: finish,
       },
       index >= 0 && h("div", { className: "t3o-fill" }, h("i", { style: { transform: offset } })),
       items.map((item, i) => h("b", { key: item.value, style: { transform: step(i) } })),
@@ -234,57 +264,43 @@ function effortChoices(label, items, value, select) {
   );
 }
 
-function TargetPicker({ target, providers, change, close, pointerMotion }) {
+function switchModel(target, model) {
+  const next = defaultTarget(target.instanceId, model);
+  for (const option of modelOptions(model)) {
+    const value = target.options[option.id];
+    if (option.choices.some((c) => c.value === value)) next.options[option.id] = value;
+  }
+  return next;
+}
+
+function TargetPicker({ target, providers, change, close }) {
   const [filter, setFilter] = React.useState("");
-  const [providerFilter, setProviderFilter] = React.useState(target.instanceId);
-  const models = providers
-    .filter((provider) => !providerFilter || providerId(provider) === providerFilter)
-    .flatMap((provider) => supportedModels(provider).map((model) => ({ provider, model })))
-    .filter(({ provider, model }) =>
-      `${modelLabel(model)} ${modelId(model)} ${providerLabel(provider)}`
-        .toLowerCase()
-        .includes(filter.trim().toLowerCase())
-    );
-  const currentProvider = providers.find((provider) => providerId(provider) === target.instanceId);
-  const currentModel = supportedModels(currentProvider).find((model) => modelId(model) === target.model);
-  const choices = modelOptions(currentModel);
-  const shown = currentModel
-    ? { ...defaultTarget(target.instanceId, currentModel).options, ...target.options }
-    : target.options;
-  const group = (option, className) => {
-    const ranked =
-      reasoningOptionIds.has(option.id) && option.choices.every(({ value }) => effortOrder.includes(value));
-    const items = ranked
-      ? [...option.choices].sort((a, b) => effortOrder.indexOf(b.value) - effortOrder.indexOf(a.value))
-      : option.choices;
-    const name = option.label ?? optionLabels[option.id] ?? option.id;
-    return h(
-      "div",
-      { className: "t3-orchestrator-option-group", key: `${target.instanceId}:${target.model}:${option.id}` },
-      h("span", null, name),
-      (reasoningOptionIds.has(option.id) ? effortChoices : choiceButtons)(
-        name,
-        items,
-        shown[option.id],
-        (value) => change({ ...target, options: { ...shown, [option.id]: value } }),
-        className
-      )
-    );
-  };
-  const reasoning = choices.filter((option) => reasoningOptionIds.has(option.id));
-  const variants = choices.filter((option) => !reasoningOptionIds.has(option.id));
+  const [pending, setPending] = React.useState(null);
+  const timer = React.useRef(null);
+  const provider = providers.find((p) => providerId(p) === target.instanceId);
+  const models = supportedModels(provider).filter((m) =>
+    (modelLabel(m) + " " + modelId(m)).toLowerCase().includes(filter.trim().toLowerCase())
+  );
+  function cancel() {
+    clearTimeout(timer.current);
+    setPending(null);
+  }
+  function choose(event, model) {
+    cancel();
+    const panel = event.currentTarget.closest("[popover]");
+    const commit = () => {
+      if (!panel?.matches(":popover-open")) return;
+      if (modelId(model) !== target.model) change(switchModel(target, model));
+      close();
+    };
+    if (!event.detail || matchMedia("(prefers-reduced-motion: reduce)").matches) return commit();
+    setPending(modelId(model));
+    timer.current = setTimeout(commit, 160);
+  }
   return h(
     "div",
     {
-      className: "t3-orchestrator-picker",
-      "aria-label": "Choose model and variants",
-      "data-pointer-motion": pointerMotion,
-      onPointerDownCapture: (event) => {
-        event.currentTarget.dataset.pointerMotion = "true";
-      },
-      onKeyDownCapture: (event) => {
-        event.currentTarget.dataset.pointerMotion = "false";
-      },
+      className: "t3o-model-list",
       onKeyDown: (event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === "Escape") {
@@ -306,75 +322,34 @@ function TargetPicker({ target, providers, change, close, pointerMotion }) {
         }
       },
     },
+    h("input", {
+      type: "search",
+      placeholder: "Search models…",
+      "aria-label": "Search models",
+      value: filter,
+      onChange: (e) => {
+        cancel();
+        setFilter(e.target.value);
+      },
+    }),
     h(
       "div",
-      { className: "t3-orchestrator-picker-main" },
-      choiceButtons(
-        "Model providers",
-        [
-          { value: "", label: "All providers" },
-          ...providers.map((provider) => ({
-            value: providerId(provider),
-            label: providerLabel(provider),
-          })),
-        ],
-        providerFilter,
-        setProviderFilter,
-        "t3-orchestrator-picker-rail"
-      ),
-      h(
-        "div",
-        { className: "t3-orchestrator-picker-models" },
-        h("input", {
-          type: "search",
-          placeholder: "Search models…",
-          "aria-label": "Search models",
-          autoFocus: true,
-          value: filter,
-          onChange: (event) => setFilter(event.target.value),
-        }),
-        h(
-          "div",
-          { className: "t3-orchestrator-picker-results" },
-          models.length
-            ? models.map(({ provider, model }) => {
-                const selected = providerId(provider) === target.instanceId && modelId(model) === target.model;
-                return h(
-                  "button",
-                  {
-                    type: "button",
-                    key: `${providerId(provider)}:${modelId(model)}`,
-                    "aria-pressed": selected,
-                    onClick: () => {
-                      if (!selected) change(defaultTarget(providerId(provider), model));
-                    },
-                  },
-                  h("span", null, modelLabel(model)),
-                  h("small", null, providerLabel(provider)),
-                  selected && h("span", { "aria-hidden": true }, "✓")
-                );
-              })
-            : h("p", { role: "status" }, "No matching models.")
-        )
-      ),
-      reasoning.length > 0 &&
-        h(
-          "div",
-          { className: "t3-orchestrator-picker-reasoning" },
-          h(
-            "div",
-            { className: "t3-orchestrator-picker-heading" },
-            "Reasoning",
-            h("small", null, modelLabel(currentModel))
-          ),
-          reasoning.map((option) => group(option, "t3-orchestrator-reasoning-choices"))
-        )
-    ),
-    h(
-      "div",
-      { className: "t3-orchestrator-picker-footer" },
-      variants.map((option) => group(option, "t3-orchestrator-segments")),
-      h("button", { type: "button", onClick: close }, "Done")
+      { className: "t3-orchestrator-picker-results" },
+      models.length
+        ? models.map((model) =>
+            h(
+              "button",
+              {
+                type: "button",
+                key: modelId(model),
+                "aria-pressed": (pending ?? target.model) === modelId(model),
+                onClick: (e) => choose(e, model),
+              },
+              h("span", null, modelLabel(model)),
+              glyph("check")
+            )
+          )
+        : h("p", { role: "status" }, "No matching models.")
     )
   );
 }
@@ -457,11 +432,11 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                   });
                 const fields = (reasoning) => {
                   const controls = options
-                    .filter((o) => reasoningOptionIds.has(o.id) === reasoning)
+                    .filter((o) => isEffort(o) === reasoning)
                     .map((o) => {
                       const value = shown[o.id];
                       const text = o.choices.find((c) => c.value === value)?.label ?? choiceLabel(value);
-                      const title = o.label ?? optionLabels[o.id] ?? o.id;
+                      const title = reasoning ? "Effort" : o.label ?? optionLabels[o.id] ?? o.id;
                       const select = (v) => change({ ...target, options: { ...shown, [o.id]: v } });
                       const items = o.choices.map((c) => ({
                         id: c.value,
@@ -478,12 +453,7 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                         content: () => effortChoices(title, ranked, value, select),
                       });
                     });
-                  return controls.length
-                    ? controls
-                    : Object.entries(target.options)
-                        .filter(([k]) => reasoningOptionIds.has(k) === reasoning)
-                        .map(([, v]) => choiceLabel(v))
-                        .join(", ") || "—";
+                  return controls.length ? controls : "—";
                 };
                 return h(
                   "tr",
@@ -508,6 +478,7 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                     null,
                     picker("model", model ? modelLabel(model) : target.model, {
                       kind: "model",
+                      disabled: !edit || !provider,
                       content: (close, pointerMotion) =>
                         h(TargetPicker, { target, providers, change, close, pointerMotion }),
                     })

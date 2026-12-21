@@ -80,7 +80,7 @@ function ThreadControls({ chat, bridge, thread }) {
   return h("div", { className: "t3-orchestrator-controls" },
     trigger("role", "Orchestrator role", roleLabel(role), roleChoices),
     trigger("preset", "Orchestrator preset", all[preset]?.label ?? "Choose preset", presetChoices),
-    h("button", { type: "button", disabled: !preset || unavailable, onClick: prepare }, "Prepare turn"),
+    h("button", { type: "button", disabled: !preset || unavailable, title: "Apply role, model, effort and routing instructions to your draft. Review it before sending.", onClick: prepare }, "Prepare turn"),
     status && h("span", { role: "status", title: status }, status),
   );
 }

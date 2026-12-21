@@ -280,47 +280,6 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
   background: color-mix(in srgb, var(--foreground) 4%, transparent);
 }
 
-.t3-orchestrator-picker-cell {
-  padding: .625rem !important;
-}
-
-.t3-orchestrator-picker {
-  container-type: inline-size;
-  min-inline-size: 0;
-  border: 1px solid var(--border);
-  border-radius: .75rem;
-  background: var(--popover, var(--orchestrator-surface));
-  box-shadow: 0 .5rem 1.25rem #0002;
-  overflow: clip;
-}
-
-.t3-orchestrator-picker-main {
-  display: grid;
-  grid-template-columns: minmax(6rem, .8fr) minmax(10rem, 2fr) minmax(7rem, 1fr);
-}
-
-.t3-orchestrator-picker-rail,
-.t3-orchestrator-picker-models,
-.t3-orchestrator-picker-reasoning {
-  display: grid;
-  align-content: start;
-  gap: .25rem;
-  min-inline-size: 0;
-  padding: .5rem;
-}
-
-.t3-orchestrator-picker-models,
-.t3-orchestrator-picker-reasoning {
-  border-inline-start: 1px solid var(--border);
-}
-
-.t3-orchestrator-picker-models input {
-  inline-size: 100%;
-  margin-block-end: .125rem;
-  border-color: transparent;
-  background: color-mix(in srgb, var(--foreground) 4%, transparent);
-}
-
 .t3-orchestrator-picker-results {
   display: grid;
   gap: .125rem;
@@ -329,7 +288,7 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
   scrollbar-gutter: stable;
 }
 
-.t3-orchestrator-settings :is(.t3-orchestrator-picker-rail, .t3-orchestrator-picker-results, .t3-orchestrator-reasoning-choices, .t3-orchestrator-segments) > button {
+.t3-orchestrator-settings :is(.t3-orchestrator-picker-results, .t3-orchestrator-reasoning-choices) > button {
   border: 1px solid transparent;
   background: transparent;
   text-align: start;
@@ -338,76 +297,26 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
   text-overflow: ellipsis;
 }
 
-.t3-orchestrator-settings :is(.t3-orchestrator-picker-rail, .t3-orchestrator-picker-results, .t3-orchestrator-reasoning-choices, .t3-orchestrator-segments) > button[aria-pressed="true"] {
+.t3-orchestrator-settings :is(.t3-orchestrator-picker-results, .t3-orchestrator-reasoning-choices) > button[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--ring) 26%, var(--border));
   background: var(--orchestrator-selected);
 }
 
-.t3-orchestrator-picker-results > button,
-.t3-orchestrator-picker-heading {
+.t3-orchestrator-picker-results > button {
   display: flex;
   align-items: center;
   gap: .5rem;
 }
 
-.t3-orchestrator-picker-results > button > span:first-child,
-.t3-orchestrator-picker-heading > small {
+.t3-orchestrator-picker-results > button > span:first-child {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.t3-orchestrator-picker small,
-.t3-orchestrator-option-group > span {
-  color: var(--muted-foreground);
-  font-size: .6875rem;
-}
-
-.t3-orchestrator-picker-heading {
-  margin-block-end: .25rem;
-  padding-inline: .25rem;
-}
-
-.t3-orchestrator-picker-heading > small {
-  text-align: end;
-}
-
-.t3-orchestrator-picker-footer,
-.t3-orchestrator-segments {
-  display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: .25rem;
-}
-
-.t3-orchestrator-picker-footer {
-  gap: .625rem;
-  padding: .5rem;
-  border-block-start: 1px solid var(--border);
-}
-
-.t3-orchestrator-picker-footer > button {
-  margin-inline-start: auto;
-}
-
-.t3-orchestrator-segments {
-  padding: .125rem;
-  border-radius: .5rem;
-  background: color-mix(in srgb, var(--foreground) 5%, transparent);
-}
-
-.t3-orchestrator-option-group,
 .t3-orchestrator-reasoning-choices {
-  display: grid;
-  gap: .2rem;
-}
-
-.t3-orchestrator-picker-reasoning .t3-orchestrator-option-group > span {
-  display: none;
-}
-
-.t3-orchestrator-reasoning-choices {
+  display:grid;
   position: relative;
   padding-inline-start: 1.65rem;
   --orchestrator-step: 2rem;
@@ -429,7 +338,7 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
   overflow:visible;
   background: color-mix(in srgb, var(--foreground) 8%, transparent);
   touch-action: none;
-  cursor: ns-resize;
+  cursor: default;
   user-select: none;
 }
 
@@ -465,21 +374,6 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
   min-inline-size: 0;
 }
 
-@container (max-width: 36rem) {
-  .t3-orchestrator-picker-main {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .t3-orchestrator-picker-rail {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .t3-orchestrator-picker-models,
-  .t3-orchestrator-picker-reasoning {
-    border-inline-start: 0;
-    border-block-start: 1px solid var(--border);
-  }
-}
-
 @media (hover: hover) and (pointer: fine) {
   .t3-orchestrator-disclosure > summary:hover {
     background: color-mix(in srgb, var(--foreground) 4%, transparent);
@@ -511,29 +405,14 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
     transition: transform 150ms cubic-bezier(.23, 1, .32, 1);
   }
 
-  :is(.t3-orchestrator-picker,.t3o-effort)[data-pointer-motion="true"] .t3-orchestrator-track :is(i, em) {
+  .t3o-effort[data-pointer-motion="true"] .t3-orchestrator-track :is(i, em) {
     transition: transform var(--orchestrator-duration) var(--orchestrator-move);
   }
 
-  :is(.t3-orchestrator-picker,.t3o-effort)[data-pointer-motion="true"] .t3-orchestrator-track:active :is(i, em) {
+  .t3o-effort[data-pointer-motion="true"] .t3-orchestrator-track:active :is(i, em) {
     transition: none;
   }
 
-  .t3-orchestrator-picker[data-pointer-motion="true"] {
-    transition: transform var(--orchestrator-duration) var(--orchestrator-ease-out),
-      opacity var(--orchestrator-duration) var(--orchestrator-ease-out);
-    @starting-style {
-      opacity: .35;
-      transform: translateY(-.25rem);
-    }
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .t3-orchestrator-picker[data-pointer-motion="true"] {
-    transition: opacity 120ms ease;
-    @starting-style { opacity: .6; }
-  }
 }
 
 @media (max-width: 480px) {
@@ -603,7 +482,7 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 .t3o-pop.t3o-environment,.t3o-pop.t3o-preset {width:min(19rem,calc(100vw - 1rem))}
 .t3o-pop.t3o-effort {width:min(11rem,calc(100vw - 1rem));padding:.5rem}
 .t3o-pop.t3o-model {width:min(45rem,calc(100vw - 1rem));padding:0}
-.t3o-pop .t3-orchestrator-picker {border:0; box-shadow:none; transition:none}
+
 .t3o-pop button {box-shadow:none; justify-content:flex-start}
 .t3o-pop > button {
   display:flex; align-items:center; gap:.55rem; text-align:left;
@@ -617,7 +496,7 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 .t3o-environment > button:first-child::after {content:"";position:absolute;inset:auto .45rem -.34rem;height:1px;background:var(--border)}
 .t3o-pop .t3-orchestrator-reasoning-choices > button {display:block;text-align:left}
 .t3o-pop .t3-orchestrator-picker-results button {display:flex}
-.t3o-pop .t3-orchestrator-picker-rail button {justify-content:flex-start}
+
 .t3o-flame {position:absolute;bottom:0;left:0;width:100%;transform-origin:50% 100%;overflow:visible}
 .t3o-icon[data-icon=claude-only] {color:#df865d}
 .t3o-icon[data-icon=deepseek-opencode-only],.t3o-icon[data-icon=turbo] {color:#7199fc}
@@ -671,3 +550,36 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 @keyframes t3o-wave {50%{transform:translateY(-12%) rotate(-14deg)}}
 @keyframes t3o-turbo {30%,70%{transform:translateX(18%) skewX(-15deg)}50%{transform:translateX(-6%)}}
 @keyframes t3o-shield {50%{transform:translateY(-8%) scale(1.12)}}
+.t3-orchestrator-controls {gap:.5rem}
+.t3o-pop.t3o-model {width:min(20rem,calc(100vw - 1rem));padding:.35rem}
+.t3o-model-list input {width:100%;margin-bottom:.35rem}
+.t3o-model-list .t3-orchestrator-picker-results {scrollbar-gutter:auto}
+.t3o-model-list button .t3o-icon {opacity:0;transform:scale(.9);color:var(--ring)}
+.t3o-model-list button[aria-pressed=true] .t3o-icon {opacity:1;transform:none}
+
+.t3o-effort .t3-orchestrator-track[style*="--drag"] :is(em,i) {
+  transition:none!important;
+  transform:translateY(var(--drag))!important;
+}
+.t3o-effort .t3-orchestrator-reasoning-choices:has([data-preview]) button[aria-pressed=true]:not([data-preview]) {
+  background:transparent;border-color:transparent;
+}
+.t3o-effort .t3-orchestrator-reasoning-choices button[data-preview] {background:var(--orchestrator-selected)}
+.t3-orchestrator-controls :is(.t3o-trigger,.t3o-pop button) > svg:first-child {
+  color:oklch(72% .14 var(--tone));
+}
+@keyframes t3o-glint {0%,100%{opacity:.12;transform:translateY(4%)}50%{opacity:.95;transform:translateY(-4%)}}
+@media (prefers-reduced-motion:no-preference) {
+  .t3o-model[data-pointer-motion=true] .t3o-model-list button .t3o-icon {
+    transition:opacity 160ms var(--orchestrator-ease-out),transform 160ms var(--orchestrator-ease-out);
+    animation:none;
+  }
+  .t3-orchestrator-controls .t3o-icon > .t3o-glint {
+    stroke:oklch(78% .14 calc(var(--tone) + 85));
+    animation:t3o-glint 3s ease infinite;
+    animation-delay:calc(var(--tone) * -8ms);
+  }
+}
+@media (prefers-color-scheme:light) {
+  .t3-orchestrator-controls :is(.t3o-trigger,.t3o-pop button) > svg:first-child {color:oklch(52% .14 var(--tone))}
+}
