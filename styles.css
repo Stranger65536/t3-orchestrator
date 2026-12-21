@@ -574,9 +574,14 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 }
 
 .t3o-notice-mount:empty { display:none }
-.t3o-notice-mount {flex:0 0 auto; width:100%; min-width:0}
+.t3o-notice-mount {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  padding: .55rem .75rem .4rem;
+}
 .t3o-notice {
-  margin: .55rem .75rem .4rem;
   padding: .45rem .75rem;
   border: 1px solid var(--border);
   border-radius: .75rem;

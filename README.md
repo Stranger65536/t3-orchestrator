@@ -4,7 +4,7 @@ A T3 Code Extensions (T3EX) plugin for selecting a role and model preset per thr
 
 ## Install
 
-In stock T3EX, open **Settings → Extensions → Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.10.2.zip`. Approve UI, T3 internals and background access. The ZIP includes the extension background module and the in-place patch for Windows x64 T3EX 0.1.17. If upgrading from 0.8, quit the companion and start stock T3EX first. The composer integration depends on the asset names and command interface in T3 Code 0.1.17.
+In stock T3EX, open **Settings → Extensions → Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.10.3.zip`. Approve UI, T3 internals and background access. The ZIP includes the extension background module and the in-place patch for Windows x64 T3EX 0.1.17. If upgrading from 0.8, quit the companion and start stock T3EX first. The composer integration depends on the asset names and command interface in T3 Code 0.1.17.
 
 ## Send a message
 
@@ -40,7 +40,7 @@ The active thread shows its role next to its title. The Subagents panel recogniz
 ```powershell
 npm test
 node tools/build-package.cjs
-Compress-Archive -Path 'dist/package/*' -DestinationPath 'dist/t3-orchestrator-0.10.2.zip' -Force
+Compress-Archive -Path 'dist/package/*' -DestinationPath 'dist/t3-orchestrator-0.10.3.zip' -Force
 ```
 
 The packaging script reads the pinned original T3 Code archive and the supported unpatched T3EX archive. If T3EX has already been patched, pass its verified rollback archive as the script’s first argument.
