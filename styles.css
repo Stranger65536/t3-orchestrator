@@ -40,3 +40,39 @@
 .t3-orchestrator-unavailable {
   padding: 0.3rem;
 }
+
+.t3-orchestrator-settings {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.t3-orchestrator-settings-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.t3-orchestrator-settings form,
+.t3-orchestrator-settings label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.t3-orchestrator-settings :is(button, select, input, textarea) {
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  color: var(--foreground);
+  font: inherit;
+  padding: 0.35rem 0.6rem;
+}
+
+.t3-orchestrator-settings textarea {
+  font-family: monospace;
+  resize: vertical;
+}
+
+.t3-orchestrator-settings button:disabled {
+  opacity: 0.55;
+}

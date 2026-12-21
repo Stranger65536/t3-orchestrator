@@ -1,8 +1,8 @@
 const modes = {
-  build: { label: "Build", parentRole: "builder", interaction: "default" },
-  plan: { label: "Plan", parentRole: "planner", interaction: "plan" },
-  orchestrator: { label: "Orchestrator", parentRole: "orchestrator", interaction: "default" },
-  quick: { label: "Quick", parentRole: "quick", interaction: "default" },
+  builder: { label: "Build", interaction: "default" },
+  planner: { label: "Plan", interaction: "plan" },
+  orchestrator: { label: "Orchestrator", interaction: "default" },
+  quick: { label: "Quick", interaction: "default" },
 };
 
 function claude(model, effort) {
@@ -96,6 +96,17 @@ const writeRoles = new Set(["builder", "test-engineer", "build-helper", "npm-hel
 const participantRoles = Object.keys(roles).filter((role) => role !== "orchestrator" && role !== "quick");
 const planRoles = new Set(["explorer", "librarian", "plan-consultant", "plan-reviewer", "oracle"]);
 const quickRoles = new Set(["explorer", "librarian", "builder"]);
+const presetStorageKey = "presets";
+
+function roleLabel(role) {
+  return modes[role]?.label ?? role.split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
+}
+
+function selectedRole(saved) {
+  const legacy = saved.mode === "build" ? "builder" : saved.mode === "plan" ? "planner" : saved.mode;
+  const role = saved.role ?? legacy;
+  return Object.hasOwn(roles, role) ? role : "orchestrator";
+}
 
 function optionValues(model, id) {
   const descriptor = (model.capabilities?.optionDescriptors ?? model.options ?? []).find((option) => option.id === id);
@@ -126,40 +137,43 @@ function originalPrompt(prompt) {
   return prompt.startsWith(turnStart) && end !== -1 ? prompt.slice(end + turnEnd.length) : prompt;
 }
 
-function prepareTurn(modeId, presetId, catalog, prompt) {
-  if (!Object.hasOwn(modes, modeId) || !Object.hasOwn(presets, presetId)) {
-    throw new Error("Choose a mode and preset.");
+function prepareTurn(role, presetId, catalog, prompt, availablePresets = presets) {
+  if (!Object.hasOwn(roles, role) || !Object.hasOwn(availablePresets, presetId)) {
+    throw new Error("Choose a role and preset.");
   }
-  const mode = modes[modeId];
-  const preset = presets[presetId];
+  const preset = availablePresets[presetId];
+  const interaction = modes[role]?.interaction ?? (writeRoles.has(role) ? "default" : "plan");
   const task = originalPrompt(prompt);
   if (!task.trim()) throw new Error("Enter a task in the composer first.");
-  const [parent] = candidatesFor(preset, mode.parentRole, catalog, false);
-  if (!parent) throw new Error(`The provider catalog has no exact target for ${mode.label} in ${preset.label}.`);
+  const [parent] = candidatesFor(preset, role, catalog, false);
+  if (!parent) throw new Error(`The provider catalog has no exact target for ${roleLabel(role)} in ${preset.label}.`);
 
-  const instructions = [`Mode: ${mode.label}. Preset: ${preset.label}.`, roles[mode.parentRole][1]];
-  if (modeId === "plan") instructions.push("Keep source files read-only and stop after presenting the plan.");
-  if (modeId === "build") instructions.push("Implement directly. Use repository tools and applicable skills.");
-  if (modeId !== "build") {
+  const [, brief, skills] = roles[role];
+  const instructions = [`Role: ${roleLabel(role)}. Preset: ${preset.label}.`, brief];
+  if (skills) instructions.push(skills);
+  if (interaction === "plan") instructions.push("Keep source files read-only.");
+  if (role === "planner") instructions.push("Stop after presenting the plan.");
+  if (role === "builder") instructions.push("Implement directly. Use repository tools and applicable skills.");
+  if (role === "orchestrator" || role === "quick" || role === "planner") {
     instructions.push(
       "If delegation is authorized, use T3 native delegate_task with the target JSON below. Pass one bounded brief that includes the role's instructions, approved scope, and expected output. Children must not delegate again.",
       "Recheck the T3 capability catalog for child dispatch and obey existing approvals and tool permissions. Use the first eligible listed target. Try a listed fallback only when the first target was rejected before any work started. Resolve an accepted or ambiguous launch before retrying. Never substitute Auto effort.",
     );
     const chains = new Map();
-    for (const role of participantRoles) {
-      if (modeId === "quick" && !quickRoles.has(role)) continue;
-      if (modeId === "plan" && !planRoles.has(role)) continue;
-      const targets = candidatesFor(preset, role, catalog).map(({ instanceId, model, options }) => ({
+    for (const specialist of participantRoles) {
+      if (role === "quick" && !quickRoles.has(specialist)) continue;
+      if (role === "planner" && !planRoles.has(specialist)) continue;
+      const targets = candidatesFor(preset, specialist, catalog).map(({ instanceId, model, options }) => ({
         providerInstanceId: instanceId, model, options,
       }));
       if (!targets.length) continue;
-      const [lane, brief, skills] = roles[role];
+      const [lane, brief, skills] = roles[specialist];
       chains.set(lane, targets);
-      const scope = writeRoles.has(role) ? "Write only within approved scope." : "Read-only.";
-      instructions.push(`${role} (${lane}): ${scope} ${brief}${skills ? ` ${skills}` : ""}`);
+      const scope = writeRoles.has(specialist) ? "Write only within approved scope." : "Read-only.";
+      instructions.push(`${specialist} (${lane}): ${scope} ${brief}${skills ? ` ${skills}` : ""}`);
     }
     instructions.push(`Ordered target chains by lane: ${JSON.stringify(Object.fromEntries(chains))}`);
   }
 
-  return { parent, interaction: mode.interaction, prompt: turnStart + instructions.join("\n") + turnEnd + task };
+  return { parent, interaction, prompt: turnStart + instructions.join("\n") + turnEnd + task };
 }

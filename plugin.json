@@ -2,12 +2,12 @@
   "id": "t3-orchestrator",
   "apiVersion": 3,
   "name": "T3 Orchestrator",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Thread modes and explicit model presets for planning, implementation, and specialist delegation.",
   "repository": "https://github.com/Stranger65536/t3-orchestrator",
   "permissions": ["ui"],
   "entries": {
-    "web": ["routing.js", "composer.js", "web.js"],
+    "web": ["routing.js", "composer.js", "settings.js", "web.js"],
     "styles": ["styles.css"]
   }
 }

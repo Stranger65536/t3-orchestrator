@@ -8,12 +8,20 @@ const root = join(__dirname, "..");
 const read = (file) => readFileSync(join(root, file), "utf8");
 const manifest = JSON.parse(read("plugin.json"));
 const program = manifest.entries.web.map(read).join("\n");
-const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "originalPrompt", "composerBridge"];
+const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "originalPrompt", "composerBridge", "ThreadControls", "parsePreset", "selectedRole"];
 const registrations = [];
-const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, composerBridge } = compileFunction(
+const settings = [];
+let storedPresets;
+const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, composerBridge, ThreadControls, parsePreset, selectedRole } = compileFunction(
   `${program}\nreturn { ${output.join(", ")} };`,
   ["host"],
-)({ register: (slot, component) => registrations.push({ slot, component }) });
+)({
+  register: (slot, component) => registrations.push({ slot, component }),
+  settings: (component) => settings.push(component),
+  React: { useState: (value) => [value, () => {}], useRef: (value) => ({ current: value }) },
+  h: (tag, props, ...children) => ({ tag, props, children }),
+  storage: { use: (key, fallback) => key === "presets" && storedPresets ? storedPresets : fallback },
+});
 
 function capability(id, values) {
   return { id, type: "select", options: values.map((value) => ({ id: value })) };
@@ -54,6 +62,7 @@ test("loads the packaged extension as the host does", () => {
   assert.equal(manifest.version, JSON.parse(read("package.json")).version);
   assert.equal(registrations.length, 1);
   assert.equal(registrations[0].slot, "chat.overlay");
+  assert.equal(settings.length, 1);
   assert.ok(read(manifest.entries.styles[0]).includes("t3-orchestrator-controls"));
 });
 
@@ -80,10 +89,10 @@ test("implementation uses stronger models and Sonnet always uses medium", () => 
       assert.equal(target.options.effort, "medium");
     }
   }
-  assert.deepEqual(prepareTurn("build", "codex-only", catalog, "Build.").parent.options, {
+  assert.deepEqual(prepareTurn("builder", "codex-only", catalog, "Build.").parent.options, {
     reasoningEffort: "high", serviceTier: "priority",
   });
-  assert.equal(prepareTurn("build", "deepseek-opencode-only", catalog, "Build.").parent.options.variant, "max");
+  assert.equal(prepareTurn("builder", "deepseek-opencode-only", catalog, "Build.").parent.options.variant, "max");
 });
 
 test("bound lookup and versioned docs use separate effort settings", () => {
@@ -98,9 +107,9 @@ test("mixed fallbacks honor the configured order and skip a missing exact option
   assert.deepEqual(candidatesFor(preset, "planner", catalog).map((target) => target.model), ["claude-opus-5-5", "gpt-6.3-astra"]);
   const partial = structuredClone(catalog);
   partial[0].enabled = false;
-  assert.equal(prepareTurn("build", "mixed-claude-codex", partial, "Build.").parent.model, "gpt-6.2-sol");
+  assert.equal(prepareTurn("builder", "mixed-claude-codex", partial, "Build.").parent.model, "gpt-6.2-sol");
   partial[1].models.find(({ id }) => id === "gpt-6.2-sol").capabilities.optionDescriptors[1].options.pop();
-  assert.throws(() => prepareTurn("build", "mixed-claude-codex", partial, "Build."), /no exact target/);
+  assert.throws(() => prepareTurn("builder", "mixed-claude-codex", partial, "Build."), /no exact target/);
 });
 
 test("capability snapshots can veto unavailable children without blocking parent selection", () => {
@@ -113,11 +122,11 @@ test("capability snapshots can veto unavailable children without blocking parent
     ] }],
   }];
   assert.equal(candidatesFor(presets["codex-only"], "builder", normalized).length, 0);
-  assert.equal(prepareTurn("build", "codex-only", normalized, "Build.").parent.model, "gpt-6.2-sol");
+  assert.equal(prepareTurn("builder", "codex-only", normalized, "Build.").parent.model, "gpt-6.2-sol");
 });
 
 test("plan and quick use bounded specialist sets and re-preparation replaces the header", () => {
-  const plan = prepareTurn("plan", "claude-only", catalog, "Plan a change.");
+  const plan = prepareTurn("planner", "claude-only", catalog, "Plan a change.");
   assert.equal(plan.interaction, "plan");
   assert.match(plan.prompt, /librarian \(docs\)/);
   assert.doesNotMatch(plan.prompt, /^builder \(/m);
@@ -126,8 +135,8 @@ test("plan and quick use bounded specialist sets and re-preparation replaces the
   assert.equal(quick.prompt.match(/T3 Orchestrator turn policy/g).length, 1);
   assert.match(quick.prompt, /^builder \(/m);
   assert.doesNotMatch(quick.prompt, /^plan-reviewer \(/m);
-  assert.throws(() => prepareTurn("__proto__", "claude-only", catalog, "Task"), /Choose a mode/);
-  assert.throws(() => prepareTurn("plan", "claude-only", catalog, " "), /Enter a task/);
+  assert.throws(() => prepareTurn("__proto__", "claude-only", catalog, "Task"), /Choose a role/);
+  assert.throws(() => prepareTurn("planner", "claude-only", catalog, " "), /Enter a task/);
 });
 
 function fakeComposer({ wrongSelection = false, redirected = false } = {}) {
@@ -166,7 +175,7 @@ function fakeComposer({ wrongSelection = false, redirected = false } = {}) {
 
 test("stages the exact model, mode and prompt while preserving attachments and unrelated drafts", () => {
   const { bridge, ref, state, draft } = fakeComposer({ redirected: true });
-  const turn = prepareTurn("build", "codex-only", catalog, draft.prompt);
+  const turn = prepareTurn("builder", "codex-only", catalog, draft.prompt);
   bridge.stage(ref, turn);
   assert.equal(draft.prompt, turn.prompt);
   assert.equal(draft.interactionMode, "default");
@@ -181,7 +190,97 @@ test("stages the exact model, mode and prompt while preserving attachments and u
 
 test("a rejected model selection does not stage the prompt", () => {
   const { bridge, ref, draft } = fakeComposer({ wrongSelection: true });
-  assert.throws(() => bridge.stage(ref, prepareTurn("plan", "codex-only", catalog, draft.prompt)), /did not retain/);
+  assert.throws(() => bridge.stage(ref, prepareTurn("planner", "codex-only", catalog, draft.prompt)), /did not retain/);
   assert.equal(draft.prompt, "Plan parser validation.");
   assert.throws(() => composerBridge({}), /supported composer interface/);
+});
+
+test("the composer renders exactly Role and Preset, including saved custom presets", () => {
+  storedPresets = { custom: { ...presets["claude-only"], label: "My preset" } };
+  try {
+    const selects = ThreadControls({ chat: { threadKey: "env:thread" }, bridge: {} })
+      .children.filter((child) => child && child.tag === "select");
+    assert.deepEqual(selects.map((select) => select.props["aria-label"]), ["Orchestrator role", "Orchestrator preset"]);
+    assert.ok(selects[0].children.flat().some((child) => child.props.value === "librarian"));
+    assert.deepEqual(selects[1].children.flat().map((child) => child.props.value), ["", "custom"]);
+    assert.equal(selectedRole({ mode: "build" }), "builder");
+    assert.equal(selectedRole({ role: "librarian", mode: "build" }), "librarian");
+  } finally {
+    storedPresets = undefined;
+  }
+});
+
+test("a saved preset can route a specialist directly and validates explicit effort", () => {
+  const lanes = structuredClone(presets["codex-only"].lanes);
+  const preset = parsePreset("Research", JSON.stringify(lanes), presets, "custom");
+  const turn = prepareTurn("librarian", "custom", catalog, "Check dependency docs.", { custom: preset });
+  assert.equal(turn.parent.model, "gpt-6-luna");
+  assert.match(turn.prompt, /Context7 first/);
+  assert.throws(() => parsePreset("Codex only", JSON.stringify(lanes), presets, "custom"), /already exists/);
+  lanes.docs[0].options.reasoningEffort = "auto";
+  assert.throws(() => parsePreset("Research", JSON.stringify(lanes), presets, "custom"), /explicit effort/);
+  assert.throws(() => prepareTurn("librarian", "custom", catalog, "Check docs.", {}), /Choose a role and preset/);
+});
+
+test("settings can add, edit, and remove a preset while retaining the built-in presets", async () => {
+  const states = [];
+  let cursor = 0;
+  let stored;
+  let confirmDelete = false;
+  let renderSettings;
+  compileFunction(program, ["host"])({
+    register() {},
+    settings: (component) => { renderSettings = component; },
+    React: {
+      useState(initial) {
+        const index = cursor++;
+        if (!Object.hasOwn(states, index)) states[index] = typeof initial === "function" ? initial() : initial;
+        return [states[index], (value) => { states[index] = value; }];
+      },
+    },
+    h: (tag, props, ...children) => ({ tag, props, children: children.flat(Infinity) }),
+    confirm: async () => confirmDelete,
+    storage: {
+      use: (key, fallback) => stored ?? fallback,
+      get: (key, fallback) => stored ?? fallback,
+      set: async (key, value) => { stored = value; },
+    },
+  });
+
+  function find(tree, predicate) {
+    if (!tree || typeof tree !== "object") return undefined;
+    if (predicate(tree)) return tree;
+    return tree.children.map((child) => find(child, predicate)).find(Boolean);
+  }
+  function control(tag, label) {
+    cursor = 0;
+    const tree = renderSettings();
+    const node = find(tree, (item) => item.tag === tag && (!label || item.children.includes(label)));
+    assert.ok(node, label ?? tag);
+    return node.props;
+  }
+  const change = (value) => ({ target: { value } });
+  const submit = () => control("form").onSubmit({ preventDefault() {} });
+
+  control("button", "Add preset").onClick();
+  control("input").onChange(change("Docs"));
+  await submit();
+  const id = Object.keys(stored).find((key) => stored[key].label === "Docs");
+  assert.ok(id);
+  assert.deepEqual(stored[id].lanes, presets["claude-only"].lanes);
+
+  control("button", "Edit preset").onClick();
+  control("input").onChange(change("Docs revised"));
+  const lanes = structuredClone(stored[id].lanes);
+  lanes.docs = [lanes.lookup[0]];
+  control("textarea").onChange(change(JSON.stringify(lanes)));
+  await submit();
+  assert.equal(stored[id].label, "Docs revised");
+  assert.equal(stored[id].lanes.docs[0].options.effort, "low");
+
+  await control("button", "Remove preset").onClick();
+  assert.ok(stored[id]);
+  confirmDelete = true;
+  await control("button", "Remove preset").onClick();
+  assert.deepEqual(stored, presets);
 });

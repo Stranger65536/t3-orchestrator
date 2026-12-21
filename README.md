@@ -1,14 +1,14 @@
 # T3 Orchestrator
 
-A T3 Code Extensions (T3X) plugin for selecting a mode and model preset per thread. This release targets the **T3 Code 0.1.17** composer used by T3X.
+A T3 Code Extensions (T3EX) plugin for selecting a role and model preset per thread. This release targets the **T3 Code 0.1.17** composer used by T3EX.
 
 ## Install
 
-In T3, open **Settings → Extensions → Add local extension** and choose this repository. For a ZIP install, upload `dist/t3-orchestrator-0.1.0.zip` from **Browse**. A GitHub install uses the same root manifest once the commit is available on GitHub.
+In T3EX, open **Settings → Extensions → Add local extension** and choose this repository. For a ZIP install, select **Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.2.0.zip` in the file picker. Confirm the local source when the install dialog appears.
 
 ## Prepare a turn
 
-1. Select **Build**, **Plan**, **Orchestrator**, or **Quick** beside the model picker.
+1. Select a **Role** beside the model picker. Choose **Orchestrator**, **Plan**, **Build**, **Quick**, or a specific specialist such as **Librarian**.
 2. Select a preset. The selections are saved for this thread and environment.
 3. Type your request in T3's composer and click **Prepare turn**. This prepares the draft with the selected parent model, explicit effort, interaction mode, and role instructions. A provider change asks for confirmation.
 4. Review the draft and send it with T3's regular Send control.
@@ -22,7 +22,9 @@ Use **Prepare turn** for each turn you want to route. It leaves existing attachm
 | DeepSeek 1214 via OpenCode | DeepSeek high | DeepSeek max | DeepSeek max | DeepSeek high | DeepSeek high |
 | Claude + Codex | Sonnet medium → Sol Fast medium | Sonnet medium → Sol Fast high | Opus high → Astra high | Luna Fast low → Haiku low | Luna Fast medium → Haiku medium |
 
-The built-in preset and role definitions live in `routing.js`. Picker entries use these definitions. Catalog validation removes unavailable child targets and blocks preparation when the parent lacks the requested model or an exact option value. If a provider change or catalog update invalidates a pending selection, prepare the draft again.
+Open **Settings → Extensions → T3 Orchestrator → Settings** to add, edit, or remove presets. **Add preset** starts from the selected preset's model targets. Each lane is a list of targets in fallback order. Use an empty list to disable that lane. The composer picks up saved changes across threads. If you remove a selected preset, the thread asks you to select another.
+
+Catalog validation removes unavailable child targets and blocks preparation when the parent lacks the requested model or an exact option value. If a provider change or catalog update invalidates a pending selection, prepare the draft again.
 
 ## Specialist routing
 
@@ -37,5 +39,5 @@ When using preset routing, set Model Advisor to **Off** for that thread to avoid
 ```powershell
 npm test
 New-Item -ItemType Directory -Force dist | Out-Null
-Compress-Archive -LiteralPath @('plugin.json', 'routing.js', 'composer.js', 'web.js', 'styles.css') -DestinationPath 'dist/t3-orchestrator-0.1.0.zip' -Force
+Compress-Archive -LiteralPath @('plugin.json', 'routing.js', 'composer.js', 'settings.js', 'web.js', 'styles.css') -DestinationPath 'dist/t3-orchestrator-0.2.0.zip' -Force
 ```
