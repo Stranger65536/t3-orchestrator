@@ -5,6 +5,21 @@ const { createHash } = require("node:crypto");
 const { execFileSync, spawn } = require("node:child_process");
 const readline = require("node:readline/promises");
 const { TextDecoder } = require("node:util");
+if (process.argv[2] === "--desktop-relaunch") {
+  // This broker has its own session and no terminal handles. Launch context is
+  // passed in memory, and the broker exits as soon as the desktop is started.
+  process.once("message", ({ executable, launch }) => {
+    const { argv0, args, env, cwd } = launch;
+    const desktop = spawn(executable, args, { argv0, cwd, env, stdio: "ignore", detached: true });
+    desktop.once("error", (error) => process.send({ error: error.message }, () => process.exit(1)));
+    desktop.once("spawn", () => {
+      desktop.unref();
+      process.send({ pid: desktop.pid }, () => process.exit(0));
+    });
+  });
+  return;
+}
+
 const file = process.argv[2];
 let job = JSON.parse(fs.readFileSync(file, "utf8"));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -13,6 +28,7 @@ let step = "launch";
 let swapped = false;
 let closed = false;
 let restarted = false;
+let restartDispatched = false;
 let launch;
 
 function current() {
@@ -64,7 +80,12 @@ function run(command, args) {
 
 function readMacLaunch(pid) {
   // KERN_PROCARGS2 returns argc, the executable path, padding, argv and envp.
-  const bytes = execFileSync("/usr/bin/ruby", ["-rfiddle", "-e", `
+  const bytes = execFileSync(
+    "/usr/bin/ruby",
+    [
+      "-rfiddle",
+      "-e",
+      `
     call = Fiddle::Function.new(Fiddle::Handle::DEFAULT["sysctl"],
       [1, 4, 1, 1, 1, Fiddle::TYPE_SIZE_T], 4)
     mib = [1, 49, Integer(ARGV.fetch(0))].pack("i!*")
@@ -74,7 +95,11 @@ function readMacLaunch(pid) {
     abort "Could not capture the macOS launch parameters." unless call.call(mib, 3, buffer, size, 0, 0) == 0
     STDOUT.binmode
     STDOUT.write(buffer.byteslice(0, size.unpack1("J")))
-  `, String(pid)], { timeout: 5000, maxBuffer: 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+  `,
+      String(pid),
+    ],
+    { timeout: 5000, maxBuffer: 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }
+  );
   const argc = bytes.readInt32LE(0);
   const end = bytes.indexOf(0, 4);
   if (argc < 1 || end < 4) throw new Error("macOS returned an incomplete T3EX launch.");
@@ -102,20 +127,21 @@ function splitLaunchBytes(bytes) {
 
 function captureLaunch(pid) {
   const proc = "/proc/" + pid;
-  const details = mac ? readMacLaunch(pid) : {
-    executable: fs.realpathSync(proc + "/exe"),
-    args: splitLaunchBytes(fs.readFileSync(proc + "/cmdline")),
-    environment: splitLaunchBytes(fs.readFileSync(proc + "/environ")),
-    cwd: fs.realpathSync(proc + "/cwd"),
-  };
+  const details = mac
+    ? readMacLaunch(pid)
+    : {
+        executable: fs.realpathSync(proc + "/exe"),
+        args: splitLaunchBytes(fs.readFileSync(proc + "/cmdline")),
+        environment: splitLaunchBytes(fs.readFileSync(proc + "/environ")),
+        cwd: fs.realpathSync(proc + "/cwd"),
+      };
   if (details.executable !== job.executable || !details.args[0] || !details.cwd)
     throw new Error("Could not identify the running T3EX desktop launch.");
   const env = Object.create(null);
   for (const entry of details.environment) {
     const split = entry.indexOf("=");
     const name = entry.slice(0, split);
-    if (split <= 0 || Object.hasOwn(env, name))
-      throw new Error("Could not reproduce the T3EX environment.");
+    if (split <= 0 || Object.hasOwn(env, name)) throw new Error("Could not reproduce the T3EX environment.");
     env[name] = entry.slice(split + 1);
   }
   const [argv0, ...args] = details.args;
@@ -123,13 +149,40 @@ function captureLaunch(pid) {
 }
 
 async function openApp() {
-  const { argv0, args, env, cwd } = launch;
-  const proc = spawn(job.executable, args, { argv0, cwd, env, stdio: "ignore", detached: true });
   await new Promise((resolve, reject) => {
-    proc.once("spawn", resolve);
-    proc.once("error", reject);
+    const broker = spawn(process.execPath, [__filename, "--desktop-relaunch"], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      detached: true,
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+    });
+    let result;
+    const timer = setTimeout(() => {
+      if (broker.connected) broker.disconnect();
+      reject(new Error("The desktop broker did not confirm the relaunch. The archive and backup were kept."));
+    }, 15000);
+    const fail = (error) => {
+      clearTimeout(timer);
+      reject(error);
+    };
+    broker.once("error", fail);
+    broker.once("spawn", () => {
+      restartDispatched = true;
+      broker.send({ executable: job.executable, launch }, (error) => {
+        if (error) fail(error);
+      });
+    });
+    broker.once("message", (message) => {
+      result = message;
+    });
+    broker.once("exit", () => {
+      clearTimeout(timer);
+      if (result?.pid) resolve();
+      else if (result?.error) {
+        restartDispatched = false;
+        reject(new Error(result.error));
+      } else reject(new Error("The desktop broker exited before confirming the relaunch."));
+    });
   });
-  proc.unref();
 }
 
 async function confirmOperation() {
@@ -243,7 +296,7 @@ async function install() {
 install()
   .catch(async (error) => {
     let message = error.message;
-    if (swapped && !restarted) {
+    if (swapped && !restarted && !restartDispatched) {
       try {
         if ((await digest(job.backup)) !== job.originalHash) throw new Error("Backup verification failed.");
         fs.renameSync(job.backup, job.archive);
@@ -256,7 +309,7 @@ install()
       }
     }
     if (current()) report("error", message);
-    if (closed && !restarted) await openApp().catch((e) => show(e.message, 31));
+    if (closed && !restarted && !restartDispatched) await openApp().catch((e) => show(e.message, 31));
     process.exitCode = 1;
   })
   .finally(async () => {

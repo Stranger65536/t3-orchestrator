@@ -1,6 +1,6 @@
-param([Parameter(Mandatory=$true)][string]$PlanPath)
+param([string]$PlanPath, [string]$RelaunchContext)
 $ErrorActionPreference = 'Stop'
-$plan = Get-Content -LiteralPath $PlanPath -Raw | ConvertFrom-Json
+if (-not $RelaunchContext) { $plan = Get-Content -LiteralPath $PlanPath -Raw | ConvertFrom-Json }
 function Test-CurrentJob {
   if (-not $plan.token) { return $true }
   $active = [IO.File]::ReadAllText($plan.activePlan) | ConvertFrom-Json
@@ -115,6 +115,12 @@ public sealed class T3DesktopLaunch {
     } finally { CloseHandle(handle); }
   }
 
+  public string ExportEnvironment() { return environment; }
+
+  public static T3DesktopLaunch Import(string commandLine, string directory, string environment) {
+    return new T3DesktopLaunch { CommandLine = commandLine, Directory = directory, environment = environment };
+  }
+
   public int Start(string executable) {
     var startup = new StartupInfo();
     startup.size = Marshal.SizeOf(typeof(StartupInfo));
@@ -135,6 +141,58 @@ public sealed class T3DesktopLaunch {
 }
 '@
 }
+function Start-Desktop {
+  Add-Type -AssemblyName System.Security
+  $context = $PlanPath + '.relaunch'
+  $ack = $context + '.result'
+  $json = @{
+    executable=$plan.executable; commandLine=$launch.CommandLine
+    directory=$launch.Directory; environment=$launch.ExportEnvironment()
+  } | ConvertTo-Json -Compress
+  $data = [Text.Encoding]::Unicode.GetBytes($json)
+  $protected = [Security.Cryptography.ProtectedData]::Protect($data,$null,'CurrentUser')
+  [Array]::Clear($data,0,$data.Length)
+  [IO.File]::WriteAllBytes($context,$protected)
+  $shell = New-Object -ComObject Shell.Application
+  $exe = [IO.Path]::Combine($PSHOME,'powershell.exe')
+  $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $PSCommandPath + '" -RelaunchContext "' + $context + '"'
+  try {
+    $shell.ShellExecute($exe,$arguments,[IO.Path]::GetDirectoryName($PSCommandPath),'open',0)
+    $script:restartDispatched = $true
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    while (-not [IO.File]::Exists($ack) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    if (-not [IO.File]::Exists($ack)) { throw 'The Windows desktop broker did not confirm the relaunch. The archive and backup were kept.' }
+    $result = [IO.File]::ReadAllText($ack) | ConvertFrom-Json
+    if ($result.error) {
+      $script:restartDispatched = $false
+      throw $result.error
+    }
+  } finally {
+    [IO.File]::Delete($context)
+    [IO.File]::Delete($ack)
+  }
+}
+
+if ($RelaunchContext) {
+  $result = @{}
+  try {
+    Add-Type -AssemblyName System.Security
+    $data = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($RelaunchContext),$null,'CurrentUser')
+    try { $context = [Text.Encoding]::Unicode.GetString($data) | ConvertFrom-Json }
+    finally { [Array]::Clear($data,0,$data.Length) }
+    [IO.File]::Delete($RelaunchContext)
+    Initialize-DesktopLaunch
+    $launch = [T3DesktopLaunch]::Import($context.commandLine,$context.directory,$context.environment)
+    $result.pid = $launch.Start($context.executable)
+  } catch {
+    $result.error = $_.Exception.Message
+  }
+  $ack = $RelaunchContext + '.result'
+  [IO.File]::WriteAllText($ack + '.tmp',($result | ConvertTo-Json -Compress))
+  [IO.File]::Move($ack + '.tmp',$ack)
+  exit 0
+}
+
 function Confirm-Operation {
   Write-Status 'scheduled' 'Waiting for confirmation in this PowerShell window.' 'confirm'
   Show-Step ("Operation: " + $plan.operation) Cyan
@@ -152,6 +210,7 @@ function Confirm-Operation {
 $closed = $false
 $installed = $false
 $restarted = $false
+$restartDispatched = $false
 $step = 'launch'
 try {
   if (-not (Test-CurrentJob)) { exit 0 }
@@ -207,7 +266,7 @@ try {
   $step = 'verify'
   Write-Status 'installed' '[4/4] Restarting T3EX with its captured launch settings.' $step
   if (-not $plan.offline) {
-    $launch.Start($plan.executable) | Out-Null
+    Start-Desktop
     $restarted = $true
     $deadline = [DateTime]::UtcNow.AddSeconds(35)
     do {
@@ -220,12 +279,12 @@ try {
   }
 } catch {
   $message = $_.Exception.Message
-  if ($installed -and -not $restarted) {
+  if ($installed -and -not $restarted -and -not $restartDispatched) {
     try { Restore-Archive } catch { $message += ' Rollback needs attention. ' + $_.Exception.Message }
   }
   if (Test-CurrentJob) { Write-Status 'error' $message $step }
-  if ($closed -and -not $restarted) {
-    try { $launch.Start($plan.executable) | Out-Null } catch { Show-Step $_.Exception.Message Red }
+  if ($closed -and -not $restarted -and -not $restartDispatched) {
+    try { Start-Desktop } catch { Show-Step $_.Exception.Message Red }
   }
   exit 1
 } finally {
