@@ -151,7 +151,16 @@ export async function prepareExternalArchive(planFile) {
   } else {
     hashes = await stageHookArchive({ archive: job.archive, stage: job.stage, patch });
   }
-  await writeJson(planFile, { ...job, ...hashes });
+  if ((await readJson(job.activePlan))?.token !== job.token)
+    throw new Error("This installer attempt was superseded during preparation.");
+  const prepared = { ...job, ...hashes };
+  // A separate receipt survives later jobs and uninstalling the extension.
+  // Publish it before either worker is allowed to touch the installed archive.
+  await writeJson(job.backup + ".receipt.json", {
+    name: path.basename(job.backup), sha256: hashes.originalHash,
+  });
+  await writeJson(job.activePlan, prepared);
+  await writeJson(planFile, prepared);
 }
 
 function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
@@ -371,6 +380,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
   }
 
   async function restoreBackup(info) {
+    let legacy;
     const prior = await readJson(planPath);
     const base = info.bundle ? info.bundle + ".app-asar" : info.archive;
     const prefix = path.basename(base) + ".t3-orchestrator-";
@@ -382,13 +392,18 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       const candidate = path.join(folder, entry.name);
       try {
         if (sha256(await readHookTarget(candidate, patch.key)) === patch.before) {
-          return { source: candidate, hash: prior?.backup === candidate ? prior.originalHash : null };
+          const receipt = await readJson(candidate + ".receipt.json");
+          if (receipt && (receipt.name !== entry.name || !/^[a-f0-9]{64}$/.test(receipt.sha256)))
+            throw new Error("Invalid rollback receipt for " + entry.name);
+          const hash = receipt?.sha256 ?? (prior?.backup === candidate ? prior.originalHash : null);
+          if (hash) return { source: candidate, hash };
+          legacy ??= { source: candidate, hash: null };
         }
       } catch (error) {
         if (!["ENOENT", "EACCES"].includes(error.code)) t3x.log(error.message);
       }
     }
-    return null;
+    return legacy ?? null;
   }
 
   async function install({ scope, policy, operation }) {

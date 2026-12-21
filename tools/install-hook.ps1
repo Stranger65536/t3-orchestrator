@@ -1,6 +1,6 @@
 param([string]$PlanPath, [string]$RelaunchContext)
 $ErrorActionPreference = 'Stop'
-if (-not $RelaunchContext) { $plan = Get-Content -LiteralPath $PlanPath -Raw | ConvertFrom-Json }
+if (-not $RelaunchContext) { $plan = Get-Content -LiteralPath $PlanPath -Raw -Encoding UTF8 | ConvertFrom-Json }
 function Test-CurrentJob {
   if (-not $plan.token) { return $true }
   $active = [IO.File]::ReadAllText($plan.activePlan) | ConvertFrom-Json
@@ -228,7 +228,7 @@ try {
       if (Test-CurrentJob) { Write-Status 'cancelled' 'Archive operation cancelled.' $step }
       exit 0
     }
-    $status = Get-Content -LiteralPath $plan.status -Raw | ConvertFrom-Json
+    $status = Get-Content -LiteralPath $plan.status -Raw -Encoding UTF8 | ConvertFrom-Json
     if (-not (Test-CurrentJob) -or $status.state -ne 'scheduled') {
       throw 'This installer attempt was superseded. Open the installer again.'
     }
