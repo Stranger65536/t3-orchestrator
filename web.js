@@ -59,7 +59,10 @@ function ThreadControls({ chat, bridge, thread = {}, noticeMount, catalog = chat
     if (!chosen) return { route, note: "" };
     const index = configs[id].lanes[roles[chosenRole][0]].indexOf(chosen);
     route.modelSelection = selectionFor(chosen, previous);
-    return { route, note: index ? "Fallback " + index + " · " + chosen.model + " · Primary unavailable" : "" };
+    return {
+      route,
+      note: index ? fallbackLabel(chosen, catalog) + " · " + chosen.model + " · Primary unavailable" : "",
+    };
   }
 
   React.useLayoutEffect(() => {
@@ -83,7 +86,7 @@ function ThreadControls({ chat, bridge, thread = {}, noticeMount, catalog = chat
       thread.lastErrorCode,
       thread.lastError,
       thread.usageLimitResetAt,
-      thread.latestRunId,
+      thread.latestRun?.runId ?? thread.latestRunId,
     ]);
     if (thread.lastErrorClass || thread.lastErrorCode) {
       if (lastFailure.current !== failureId) {
@@ -93,7 +96,7 @@ function ThreadControls({ chat, bridge, thread = {}, noticeMount, catalog = chat
           class: thread.lastErrorClass,
           resetAt: thread.usageLimitResetAt,
         });
-        const rejected = lastSent.current ?? thread.modelSelection;
+        const rejected = thread.recordedSelection ?? lastSent.current ?? thread.modelSelection;
         if (delay && rejected) blocks.current.set(modelKey(rejected), Date.now() + delay);
       }
     } else lastFailure.current = null;
@@ -127,7 +130,7 @@ function ThreadControls({ chat, bridge, thread = {}, noticeMount, catalog = chat
     thread.lastErrorClass,
     thread.lastError,
     thread.usageLimitResetAt,
-    thread.latestRunId,
+    thread.latestRun?.runId ?? thread.latestRunId,
     busy,
   ]);
 
@@ -239,7 +242,105 @@ function showChildRoleBadges() {
   }
 }
 
+const effortDisplayKey = "display-effort";
+
+function recordedEffort(selection) {
+  const options = selection?.options ?? [];
+  const value =
+    options.find((o) => o.id === "reasoningEffort" || o.id === "effort")?.value ??
+    options.find((o) => o.id === "variant" && effortOrder.includes(o.value))?.value;
+  return typeof value === "string" && !["auto", "default", "t3:default"].includes(value) ? choiceLabel(value) : null;
+}
+
+// The pinned T3 renderer does not expose tooltip slots. Read the native tooltip
+// component's props so identical thread titles cannot mix up recorded selections.
+function tooltipProps(element) {
+  const key = Object.keys(element).find((key) => key.startsWith("__reactFiber$"));
+  for (let fiber = element[key]; fiber; fiber = fiber.return) {
+    const kind = fiber.type?.name;
+    if (kind !== "sY" && kind !== "cf") continue;
+    const props = fiber.memoizedProps;
+    if (props) return { kind, props };
+  }
+  return null;
+}
+
+function updateEffortDetails(display) {
+  const current = new Set();
+  for (const element of document.querySelectorAll(
+    'div.min-w-0.truncate[class~="text-foreground/75"], span.min-w-0.truncate'
+  )) {
+    const data = tooltipProps(element);
+    if (!data) continue;
+    const { kind, props } = data;
+    const isSession = kind === "sY";
+    if (isSession) {
+      if (element.tagName !== "DIV" || !props.modelLabel) continue;
+      const modelLabel =
+        props.showInstanceBadge && props.providerEntry
+          ? props.modelLabel + " · " + props.providerEntry.displayName
+          : props.modelLabel;
+      if (element.firstChild?.nodeValue !== modelLabel) continue;
+    } else if (
+      element.tagName !== "SPAN" ||
+      !element.parentElement.matches('.inline-flex.min-w-0.items-center[class~="text-foreground/75"]')
+    ) {
+      continue;
+    }
+
+    const selection = isSession
+      ? props.thread?.modelSelection
+      : props.modelSelection ?? (props.origin === "app_owned" ? props.childThread?.modelSelection : null);
+    const nativeEffort = isSession
+      ? null
+      : [...element.parentElement.children].find(
+          (node) => node !== element && node.matches(".inline-flex.shrink-0") && node.textContent.trim()
+        );
+    if (nativeEffort) {
+      if (display.subagent === false) {
+        current.add(nativeEffort);
+        nativeEffort.classList.add("t3o-hide-native-effort");
+      }
+      continue;
+    }
+    if (display[isSession ? "session" : "subagent"] === false) continue;
+    if (isSession && props.modelInstanceId !== selection?.instanceId) continue;
+    if (
+      !isSession &&
+      (props.providerInstanceId !== selection?.instanceId || (props.model && props.model !== selection?.model))
+    )
+      continue;
+    const effort = recordedEffort(selection);
+    if (!effort) continue;
+    const badge = element.querySelector(".t3o-recorded-effort") ?? document.createElement("span");
+    badge.className = "t3o-recorded-effort";
+    if (badge.textContent !== " · " + effort) badge.textContent = " · " + effort;
+    if (!badge.parentNode) element.append(badge);
+    current.add(badge);
+  }
+  for (const element of document.querySelectorAll(".t3o-recorded-effort, .t3o-hide-native-effort")) {
+    if (current.has(element)) continue;
+    if (element.matches(".t3o-recorded-effort")) element.remove();
+    else element.classList.remove("t3o-hide-native-effort");
+  }
+}
+
 function ComposerControls(chat) {
+  const effortDisplay = host.storage.use(effortDisplayKey, {});
+  const sessionEffort = effortDisplay.session;
+  const subagentEffort = effortDisplay.subagent;
+  React.useEffect(() => {
+    const update = () => updateEffortDetails({ session: sessionEffort, subagent: subagentEffort });
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    return () => {
+      observer.disconnect();
+      for (const node of document.querySelectorAll(".t3o-recorded-effort")) node.remove();
+      for (const node of document.querySelectorAll(".t3o-hide-native-effort"))
+        node.classList.remove("t3o-hide-native-effort");
+    };
+  }, [sessionEffort, subagentEffort]);
   const [bridge, setBridge] = React.useState(null);
   const [error, setError] = React.useState(null);
   const [mount, setMount] = React.useState(null);
@@ -259,6 +360,11 @@ function ComposerControls(chat) {
   const draft = React.useSyncExternalStore(subscribe, snapshot);
   const thread = {
     ...shell,
+    lastError: shell?.runtime?.lastError ?? shell?.lastError,
+    lastErrorClass: shell?.runtime?.lastErrorClass ?? shell?.lastErrorClass,
+    lastErrorCode: shell?.runtime?.lastErrorCode ?? shell?.lastErrorCode,
+    usageLimitResetAt: shell?.runtime?.usageLimitResetAt ?? shell?.usageLimitResetAt,
+    recordedSelection: shell?.modelSelection,
     modelSelection: draft.modelSelectionByProvider?.[draft.activeProvider] ?? shell?.modelSelection,
     interactionMode: draft.interactionMode ?? shell?.interactionMode,
   };

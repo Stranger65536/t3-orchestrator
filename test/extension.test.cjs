@@ -12,6 +12,8 @@ const output = [
   "eligible",
   "rejectionDelay",
   "selectionFor",
+  "recordedEffort",
+  "fallbackLabel",
   "presets",
   "modes",
   "roles",
@@ -39,6 +41,8 @@ const {
   eligible,
   rejectionDelay,
   selectionFor,
+  recordedEffort,
+  fallbackLabel,
   presets,
   modes,
   roles,
@@ -588,4 +592,14 @@ test("an ordered chain can skip two rejected targets and recover its primary", (
     selectionFor(chain[2], previous).options.some((o) => o.id === "serviceTier"),
     false
   );
+});
+
+test("detail labels use recorded effort and never infer missing effort", () => {
+  assert.equal(recordedEffort({ options: [{ id: "reasoningEffort", value: "xhigh" }] }), "Extra high");
+  assert.equal(recordedEffort({ options: [{ id: "variant", value: "max" }] }), "Max");
+  assert.equal(recordedEffort({ options: [{ id: "variant", value: "fast" }] }), null);
+  assert.equal(recordedEffort({ options: [{ id: "effort", value: "auto" }] }), null);
+  assert.equal(recordedEffort(undefined), null);
+  assert.equal(fallbackLabel(presets["codex-only"].lanes.build[0], catalog), "Codex Fallback");
+  assert.equal(fallbackLabel(presets["deepseek-opencode-only"].lanes.build[0], catalog), "DeepSeek Fallback");
 });

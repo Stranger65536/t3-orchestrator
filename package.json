@@ -1,6 +1,6 @@
 {
   "name": "t3-orchestrator",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "private": true,
   "scripts": {
     "test": "node --test"

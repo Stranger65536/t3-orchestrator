@@ -512,7 +512,7 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                 return h(
                   "tr",
                   { key: index, className: index ? "t3o-fallback" : undefined },
-                  h("th", { scope: "row" }, index ? "Fallback " + index : name),
+                  h("th", { scope: "row" }, index ? fallbackLabel(target, catalog) : name),
                   h(
                     "td",
                     null,
@@ -585,7 +585,61 @@ function PresetTable({ lanes, catalog, edit, editing }) {
   );
 }
 
-function PresetSettings() {
+function fallbackLabel(target, catalog) {
+  const provider = catalog.find((p) => providerId(p) === target.instanceId);
+  const name = /(?:^|[/.-])deepseek(?:[/.-]|$)/i.test(target.model)
+    ? "DeepSeek"
+    : (provider?.name ?? provider?.displayName) ||
+      { codex: "Codex", claudeAgent: "Claude", opencode: "OpenCode" }[target.instanceId] ||
+      target.instanceId;
+  return name + " Fallback";
+}
+
+function EffortDisplaySettings({ ui }) {
+  const display = host.storage.use(effortDisplayKey, {});
+  const [error, setError] = React.useState("");
+  return h(
+    "div",
+    { className: "t3o-effort-preferences" },
+    [
+      ["session", "Show effort in session details"],
+      ["subagent", "Show effort in subagent details"],
+    ].map(([key, label]) => {
+      const checked = display[key] !== false;
+      const change = async (value) => {
+        try {
+          await host.storage.set(effortDisplayKey, { ...host.storage.get(effortDisplayKey, {}), [key]: value });
+          setError("");
+        } catch (error) {
+          setError(error.message);
+        }
+      };
+      return ui?.Switch
+        ? h(
+            "div",
+            { key, className: "t3o-effort-switch" },
+            h("span", null, label),
+            h(ui.Switch, { checked, onCheckedChange: change, "aria-label": label })
+          )
+        : h(
+            "button",
+            {
+              key,
+              type: "button",
+              role: "switch",
+              "aria-checked": checked,
+              className: "t3o-effort-switch",
+              onClick: () => change(!checked),
+            },
+            h("span", null, label),
+            h("span", { className: "t3o-switch-track", "aria-hidden": true })
+          );
+    }),
+    error && h("p", { role: "status" }, error)
+  );
+}
+
+function PresetSettings({ ui } = {}) {
   const all = host.storage.use(presetStorageKey, presets);
   const { environments, environmentId, catalog, setEnvironment } = usePresetCatalog();
   const [draft, setDraft] = React.useState(null);
@@ -736,6 +790,7 @@ function PresetSettings() {
   return h(
     "section",
     { className: "t3-orchestrator-settings", "aria-label": "Manage orchestration presets" },
+    h(EffortDisplaySettings, { ui }),
     h(
       "div",
       { className: "t3-orchestrator-settings-actions t3-orchestrator-settings-toolbar" },

@@ -575,7 +575,55 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 
 .t3o-notice-mount:empty { display:none }
 .t3o-notice-mount {flex:0 0 auto; width:100%; min-width:0}
-.t3o-notice {padding:.35rem .75rem;color:var(--muted-foreground);font:400 .75rem/1.45 system-ui;overflow-wrap:anywhere}
+.t3o-notice {padding:.35rem .75rem .35rem 1.25rem;color:var(--muted-foreground);font:400 .75rem/1.45 system-ui;overflow-wrap:anywhere}
 .t3-orchestrator-table .t3o-fallback {background:color-mix(in srgb,var(--foreground) 2%,transparent)}
 .t3-orchestrator-table .t3o-fallback th {color:var(--muted-foreground);padding-inline-start:1.4rem;white-space:nowrap}
 .t3o-fallback th::before {content:"";display:inline-block;width:.65rem;height:.65rem;border-inline-start:1px solid currentColor;border-block-end:1px solid currentColor;border-end-start-radius:.3rem;margin:0 .45rem .15rem 0;opacity:.65}
+
+.t3o-effort-preferences {
+  display: grid;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: color-mix(in srgb, var(--foreground) 3%, var(--background));
+}
+.t3-orchestrator-settings .t3o-effort-switch {
+  display:flex;
+  align-items:center;
+  gap:.75rem;
+  width: 100%;
+  min-height: 2.5rem;
+  justify-content: space-between;
+  text-align: start;
+  padding: .45rem .75rem;
+  background: transparent;
+  border: 0;
+  border-radius: .65rem;
+}
+.t3o-effort-switch + .t3o-effort-switch { box-shadow: inset 0 1px 0 var(--border); }
+.t3o-switch-track {
+  flex: none;
+  inline-size: 1.85rem;
+  block-size: 1.05rem;
+  padding: .14rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--foreground) 18%, var(--background));
+}
+.t3o-switch-track::before {
+  content: "";
+  display: block;
+  inline-size: .77rem;
+  block-size: .77rem;
+  border-radius: 50%;
+  background: var(--foreground);
+}
+.t3o-effort-switch[aria-checked="true"] .t3o-switch-track { background: var(--primary); }
+.t3o-effort-switch[aria-checked="true"] .t3o-switch-track::before {
+  transform: translateX(.8rem);
+  background: var(--primary-foreground);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .t3o-switch-track { transition: background-color 140ms ease; }
+  .t3o-switch-track::before { transition: transform 150ms cubic-bezier(.2,.8,.2,1); }
+}
+.t3o-recorded-effort { color: var(--muted-foreground); }
+.t3o-hide-native-effort { font-size: 0; gap: 0; }
