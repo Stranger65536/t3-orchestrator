@@ -1,13 +1,16 @@
 const { React, h } = host;
 let bridgePromise;
+const emptyProviders = [];
 
 function loadBridge() {
-  bridgePromise ??= import(composerModule).then(composerBridge);
+  bridgePromise ??= Promise.all([import(composerModule), import(commandsModule)]).then(([module, commands]) =>
+    composerBridge(module, commands)
+  );
   return bridgePromise;
 }
 
-function ThreadControls({ chat, bridge, thread, remote }) {
-  const key = `thread:${chat.threadKey}`;
+function ThreadControls({ chat, bridge, thread = {}, noticeMount, catalog = chat.providers ?? emptyProviders }) {
+  const key = "thread:" + chat.threadKey;
   const saved = host.storage.use(key, {});
   const all = host.storage.use(presetStorageKey, presets);
   const role = selectedRole(saved, thread);
@@ -15,13 +18,19 @@ function ThreadControls({ chat, bridge, thread, remote }) {
   const [status, setStatus] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const pending = React.useRef(null);
+  const own = React.useRef(false);
+  const blocks = React.useRef(new Map());
+  const lastFailure = React.useRef(null);
+  const lastSent = React.useRef(null);
+  const [tick, wake] = React.useState(0);
+  const ref = bridge.threadRef?.(chat);
 
   async function save(change) {
     try {
       setBusy(true);
       pending.current = host.storage.set(key, { ...host.storage.get(key, {}), ...change });
       await pending.current;
-      if (bridge.subscribeTurn && !remote) setStatus("");
+      setStatus("");
     } catch (error) {
       setStatus(error.message);
     } finally {
@@ -29,56 +38,137 @@ function ThreadControls({ chat, bridge, thread, remote }) {
       setBusy(false);
     }
   }
+  function sync(target, mode) {
+    own.current = true;
+    try {
+      bridge.sync(ref, target, mode);
+    } finally {
+      own.current = false;
+    }
+  }
+  function resolve(id, chosenRole, previous, tried = new Set()) {
+    const configs = host.storage.get(presetStorageKey, presets);
+    const { parent: chosen, interaction } = prepareTurn(
+      chosenRole,
+      id,
+      catalog,
+      configs,
+      (t) => !tried.has(modelKey(t)) && !(blocks.current.get(modelKey(t)) > Date.now())
+    );
+    const route = { interactionMode: interaction };
+    if (!chosen) return { route, note: "" };
+    const index = configs[id].lanes[roles[chosenRole][0]].indexOf(chosen);
+    route.modelSelection = selectionFor(chosen, previous);
+    return { route, note: index ? "Fallback " + index + " · " + chosen.model + " · Primary unavailable" : "" };
+  }
 
   React.useLayoutEffect(() => {
-    if (remote) {
-      setStatus("Private routing is local only. Remote sends use T3 defaults.");
-      return;
-    }
-    if (!bridge.subscribeTurn) {
-      setStatus("Private routing unavailable. Open the T3EX Orchestrator companion.");
-      return;
-    }
-    const ref = bridge.threadRef(chat);
-    return bridge.subscribeTurn(chat.threadKey, async (messageId, selection) => {
-      try {
-        await pending.current;
-        const live = host.chat.last();
-        if (live?.threadKey !== chat.threadKey) throw new Error("Thread changed before sending.");
-        const current = host.storage.get(key, {});
-        const available = host.storage.get(presetStorageKey, presets);
-        const id = Object.hasOwn(available, current.preset) ? current.preset : "default";
-        const turn = prepareTurn(selectedRole(current, thread), id, live.providers ?? [], available);
-        const route = { interactionMode: turn.interaction };
-        if (turn.parent) {
-          const { instanceId, model, options } = turn.parent;
-          const active = selection?.instanceId ?? live.providerInstanceId;
-          if (
-            active &&
-            active !== instanceId &&
-            !(await host.confirm(
-              "Switch provider to " + instanceId + " for this message? T3 may replace the current session."
-            ))
-          ) {
-            throw new Error("Provider switch cancelled.");
-          }
-          const merged = new Map(
-            selection?.instanceId === instanceId && selection.model === model
-              ? selection.options?.map((o) => [o.id, o.value])
-              : []
-          );
-          for (const [id, value] of Object.entries(options)) merged.set(id, value);
-          route.modelSelection = { instanceId, model, options: [...merged].map(([id, value]) => ({ id, value })) };
-        }
-        await host.server.call("route", { threadId: ref.threadId, messageId, policy: turn.policy });
-        setStatus("");
-        return route;
-      } catch (error) {
-        setStatus(error.message);
-        throw error;
-      }
+    if (preset === "default") return;
+    const read = () => {
+      const draft = bridge.readDraft(ref);
+      return draft.modelSelectionExplicit ? draft.modelSelectionByProvider?.[draft.activeProvider] : null;
+    };
+    let previous = read();
+    return bridge.subscribeDraft(() => {
+      const next = read(),
+        old = previous;
+      previous = next;
+      if (!own.current && next && modelKey(old) !== modelKey(next) && !pending.current)
+        void save({ preset: "default" });
     });
-  }, [bridge, chat.threadKey, thread, remote]);
+  }, [preset, chat.threadKey]);
+
+  React.useLayoutEffect(() => {
+    const failureId = JSON.stringify([
+      thread.lastErrorCode,
+      thread.lastError,
+      thread.usageLimitResetAt,
+      thread.latestRunId,
+    ]);
+    if (thread.lastErrorClass || thread.lastErrorCode) {
+      if (lastFailure.current !== failureId) {
+        lastFailure.current = failureId;
+        const delay = rejectionDelay({
+          code: thread.lastErrorCode,
+          class: thread.lastErrorClass,
+          resetAt: thread.usageLimitResetAt,
+        });
+        const rejected = lastSent.current ?? thread.modelSelection;
+        if (delay && rejected) blocks.current.set(modelKey(rejected), Date.now() + delay);
+      }
+    } else lastFailure.current = null;
+    if (pending.current || busy) return;
+    try {
+      const { route, note } = resolve(preset, role, thread.modelSelection);
+      sync(route.modelSelection, route.interactionMode);
+      setStatus(note);
+    } catch (error) {
+      setStatus(error.message);
+    }
+    if (preset === "default") return;
+    const resets = [...blocks.current.values()];
+    for (const p of catalog)
+      for (const obj of [p, ...(p.models ?? [])])
+        for (const window of obj.usageLimits?.windows ?? [])
+          if (window.usedPercent >= 100) resets.push(resetTime(window.resetsAt));
+    const now = Date.now(),
+      next = Math.min(...resets.filter((at) => at > now));
+    if (Number.isFinite(next)) {
+      const timer = setTimeout(() => wake((n) => n + 1), Math.min(next - now + 30, 2147483647));
+      return () => clearTimeout(timer);
+    }
+  }, [
+    preset,
+    role,
+    all,
+    catalog,
+    tick,
+    thread.lastErrorCode,
+    thread.lastErrorClass,
+    thread.lastError,
+    thread.usageLimitResetAt,
+    thread.latestRunId,
+    busy,
+  ]);
+
+  React.useLayoutEffect(
+    () =>
+      bridge.subscribeTurn(chat.threadKey, async (selection, failure, tried) => {
+        try {
+          await pending.current;
+          const current = host.storage.get(key, {});
+          const id = Object.hasOwn(host.storage.get(presetStorageKey, presets), current.preset)
+            ? current.preset
+            : "default";
+          if (failure && id === "default") throw failure;
+          if (failure && lastSent.current) {
+            blocks.current.set(modelKey(lastSent.current), Date.now() + rejectionDelay(failure));
+            wake((n) => n + 1);
+          }
+          const { route, note } = resolve(id, selectedRole(current, thread), selection, tried);
+          const active = chat.providerInstanceId ?? selection?.instanceId;
+          if (
+            route.modelSelection &&
+            active &&
+            active !== route.modelSelection.instanceId &&
+            !(await host.confirm(
+              "Switch to " +
+                route.modelSelection.instanceId +
+                " for this message? This can replace the current provider session."
+            ))
+          )
+            throw new Error("Provider switch cancelled.");
+          if (host.chat.last()?.threadKey !== chat.threadKey) throw new Error("Thread changed before sending.");
+          lastSent.current = route.modelSelection ?? selection;
+          setStatus(note);
+          return route;
+        } catch (error) {
+          setStatus(error.message);
+          throw error;
+        }
+      }),
+    [bridge, chat.threadKey, thread, catalog]
+  );
   const roleChoices = [
     "orchestrator",
     "planner",
@@ -105,7 +195,9 @@ function ThreadControls({ chat, bridge, thread, remote }) {
     { className: "t3-orchestrator-controls" },
     trigger("role", "Orchestrator role", roleLabel(role), roleChoices),
     trigger("preset", "Orchestrator preset", all[preset]?.label ?? "Default", presetChoices),
-    status && h("span", { role: "status", title: status }, status)
+    status &&
+      noticeMount &&
+      bridge.createPortal(h("div", { className: "t3o-notice", role: "status" }, status), noticeMount)
   );
 }
 
@@ -151,6 +243,7 @@ function ComposerControls(chat) {
   const [bridge, setBridge] = React.useState(null);
   const [error, setError] = React.useState(null);
   const [mount, setMount] = React.useState(null);
+  const [noticeMount, setNoticeMount] = React.useState(null);
   const [titleMount, setTitleMount] = React.useState(null);
   const active = !chat.embedded && Boolean(chat.threadKey && chat.environmentId);
   const ref = React.useMemo(
@@ -159,8 +252,8 @@ function ComposerControls(chat) {
   );
   const threadAtom = React.useMemo(() => (ref ? host.t3.atoms.threads.threadShellAtom(ref) : null), [ref]);
   const shell = host.t3.useAtom(threadAtom);
-  const target = host.t3.useAtom(host.t3.atoms.environments.presentationsAtom)?.get(chat.environmentId)
-    ?.entry?.target;
+  const catalog =
+    host.t3.useAtom(host.t3.atoms.environments.providersByEnvironmentAtom)?.get(chat.environmentId) ?? chat.providers;
   const subscribe = React.useCallback((callback) => bridge?.subscribeDraft(callback) ?? (() => {}), [bridge]);
   const snapshot = React.useCallback(() => (ref ? bridge.readDraft(ref) : emptyDraft), [bridge, ref]);
   const draft = React.useSyncExternalStore(subscribe, snapshot);
@@ -192,9 +285,12 @@ function ComposerControls(chat) {
     if (!active || !bridge) return;
     const container = document.createElement("div");
     container.className = "t3-orchestrator-mount";
+    const notice = document.createElement("div");
+    notice.className = "t3o-notice-mount";
     const threadBadge = document.createElement("span");
     function attach() {
       const composer = host.dom.composer();
+      if (composer && composer.firstElementChild !== notice) composer.prepend(notice);
       const attachGroup = composerAttachGroup(composer);
       const footer = composer?.querySelector("[data-chat-composer-footer]");
       if (attachGroup && attachGroup.nextElementSibling !== container) attachGroup.after(container);
@@ -207,12 +303,14 @@ function ComposerControls(chat) {
       showChildRoleBadges();
     }
     attach();
+    setNoticeMount(notice);
     setMount(container);
     setTitleMount(threadBadge);
     const observer = new MutationObserver(attach);
     observer.observe(document.body, { childList: true, subtree: true });
     return () => {
       observer.disconnect();
+      notice.remove();
       container.remove();
       threadBadge.remove();
       document.querySelectorAll("[data-orchestrator-child-role]").forEach((badge) => badge.remove());
@@ -236,7 +334,8 @@ function ComposerControls(chat) {
         chat,
         bridge,
         thread,
-        remote: target && target._tag !== "PrimaryConnectionTarget",
+        noticeMount,
+        catalog,
       }),
       mount
     ),

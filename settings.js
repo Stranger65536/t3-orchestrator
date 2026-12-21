@@ -20,18 +20,7 @@ const optionLabels = {
   fast: "Fast mode",
   speed: "Speed",
 };
-const effortOrder = [
-  "none",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-  "ultra",
-  "ultrathink",
-  "persistent",
-];
+const effortOrder = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "ultrathink", "persistent"];
 
 function choiceLabel(value) {
   if (value === "priority") return "Fast";
@@ -68,8 +57,7 @@ function modelOptions(model) {
     .filter((option) => !threadOptionIds.has(option.id))
     .map((option) => ({ ...option, choices: optionChoices(model, option) }))
     .filter(
-      (option) =>
-        option.choices.length && !option.choices.every((c) => /^(yes|no|on|off|true|false)$/i.test(c.label))
+      (option) => option.choices.length && !option.choices.every((c) => /^(yes|no|on|off|true|false)$/i.test(c.label))
     );
 }
 
@@ -105,7 +93,10 @@ function validatePreset(label, lanes, current, id, catalog) {
       ) {
         throw new Error(`${laneLabels[lane]} needs an explicit effort or variant.`);
       }
-      if (!matchesTarget(target, catalog, false)) {
+      if (
+        !matchesTarget(target, catalog, false) &&
+        !current[id]?.lanes[lane]?.some((old) => JSON.stringify(old) === JSON.stringify(target))
+      ) {
         throw new Error(`${laneLabels[lane]} has an unavailable model or option. Replace or remove that target.`);
       }
     }
@@ -176,11 +167,79 @@ function modelLabel(model) {
   return model.name ?? model.label ?? modelId(model);
 }
 
+// A small continuous noise field rises through the fill. The thumb and tick
+// marks remain separate, so rendering never moves a pointer target.
+function EffortFire() {
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    const canvas = ref.current;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    const rail = canvas.closest(".t3-orchestrator-track");
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const w = canvas.width,
+      h = canvas.height;
+    const frame = context.createImageData(w, h);
+    const grid = Float32Array.from({ length: 4096 }, () => Math.random() - 0.5);
+    const smooth = (x) => x * x * (3 - 2 * x);
+    function noise(x, y) {
+      const i = Math.floor(x),
+        j = Math.floor(y),
+        u = smooth(x - i),
+        v = smooth(y - j);
+      const a = (j * 64 + i) & 4095;
+      return (
+        (1 - v) * ((1 - u) * grid[a] + u * grid[(a + 1) & 4095]) +
+        v * ((1 - u) * grid[(a + 64) & 4095] + u * grid[(a + 65) & 4095])
+      );
+    }
+    let id,
+      last = 0,
+      phase = 0;
+    function draw(time) {
+      if (!motion.matches) id = requestAnimationFrame(draw);
+      if (last && time - last < 30) return;
+      const heat = Number(rail.style.getPropertyValue("--drag-heat") || rail.style.getPropertyValue("--heat"));
+      phase += Math.min(time - last, 60) * (0.0014 + 0.002 * heat);
+      last = time;
+      for (let y = 0; y < h; y++) {
+        const rise = y / 24 + phase;
+        const drift = noise(phase * 0.47, rise * 0.68) * 0.52;
+        for (let x = 0; x < w; x++) {
+          const u = x / w;
+          const curl = noise(u * 3 + phase * 0.33, rise * 1.25);
+          const tongue = noise(u * 6 + curl, rise * 1.9 + phase * 0.15);
+          const edge = Math.abs(u - 0.5 + drift + curl * 0.27);
+          const light = Math.max(0, Math.min(1, (0.56 - edge + curl * 0.52 + tongue * 0.32) * 1.65));
+          const p = 4 * (y * w + x);
+          frame.data[p] = 106 + 145 * light;
+          frame.data[p + 1] = 95 + 158 * light * light;
+          frame.data[p + 2] = 255;
+          frame.data[p + 3] = 255 * light;
+        }
+      }
+      context.putImageData(frame, 0, 0);
+    }
+    function restart() {
+      cancelAnimationFrame(id);
+      last = 0;
+      draw(performance.now());
+    }
+    motion.addEventListener("change", restart);
+    restart();
+    return () => {
+      cancelAnimationFrame(id);
+      motion.removeEventListener("change", restart);
+    };
+  }, []);
+  return h("canvas", { ref, width: 32, height: 240, "aria-hidden": true });
+}
+
 function effortChoices(label, items, value, select) {
   const index = items.findIndex((item) => item.value === value);
   const step = (i) => `translateY(calc(${i} * var(--orchestrator-step)))`;
   const offset = step(index);
-  const heat = i => 1 - i / Math.max(1, items.length - 1);
+  const heat = (i) => 1 - i / Math.max(1, items.length - 1);
   // Buttons are the keyboard controls. The rail adds direct pointer scrubbing.
   function scrub(event) {
     const rail = event.currentTarget;
@@ -231,7 +290,7 @@ function effortChoices(label, items, value, select) {
       "div",
       {
         className: "t3-orchestrator-track",
-        style:{"--heat":heat(index)},
+        style: { "--heat": heat(index) },
         "aria-hidden": true,
         onPointerDown: (event) => {
           if (event.button !== 0 || !event.isPrimary) return;
@@ -249,7 +308,7 @@ function effortChoices(label, items, value, select) {
         onPointerUp: finish,
         onPointerCancel: finish,
       },
-      index >= 0 && h("div", { className: "t3o-fill" }, h("i", { style: { transform: offset } },h("span"),h("span"))),
+      index >= 0 && h("div", { className: "t3o-fill" }, h("i", { style: { transform: offset } }, h(EffortFire))),
       items.map((item, i) => h("b", { key: item.value, style: { transform: step(i) } })),
       index >= 0 && h("em", { style: { transform: offset } })
     ),
@@ -388,7 +447,13 @@ function PresetTable({ lanes, catalog, edit, editing }) {
       ),
       Object.entries(laneLabels).map(([lane, name]) => {
         const targets = lanes[lane] ?? [];
-        const add = () => edit(lane, [...targets, initial(providers[0])]);
+        const add = (after = -1) => {
+          const choices = providers.flatMap((p) => supportedModels(p).map((m) => defaultTarget(providerId(p), m)));
+          const next = [...targets];
+          const unused = choices.find((c) => !targets.some((t) => modelKey(c) === modelKey(t)));
+          next.splice(after + 1, 0, unused ?? initial(providers[0]));
+          edit(lane, next);
+        };
         return h(
           "tbody",
           { key: lane },
@@ -446,7 +511,7 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                 };
                 return h(
                   "tr",
-                  { key: index },
+                  { key: index, className: index ? "t3o-fallback" : undefined },
                   h("th", { scope: "row" }, index ? "Fallback " + index : name),
                   h(
                     "td",
@@ -478,7 +543,12 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                     h(
                       "td",
                       { className: "t3-orchestrator-row-actions" },
-                      !index && actionButton("Add fallback", "plus", add, !providers.length || !edit),
+                      actionButton(
+                        "Add fallback after " + label,
+                        "plus",
+                        () => add(index),
+                        !providers.length || !edit
+                      ),
                       actionButton("Move up", "up", () => move(-1), !index || !edit),
                       actionButton("Move down", "down", () => move(1), index === targets.length - 1 || !edit),
                       actionButton(
@@ -503,7 +573,7 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                   { colSpan: editing ? 5 : 4 },
                   h(
                     "button",
-                    { type: "button", disabled: !edit || !providers.length, onClick: add },
+                    { type: "button", disabled: !edit || !providers.length, onClick: () => add() },
                     glyph("plus"),
                     "Add target"
                   )
