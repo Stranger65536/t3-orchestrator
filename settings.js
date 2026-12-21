@@ -180,6 +180,7 @@ function effortChoices(label, items, value, select) {
   const index = items.findIndex((item) => item.value === value);
   const step = (i) => `translateY(calc(${i} * var(--orchestrator-step)))`;
   const offset = step(index);
+  const heat = i => 1 - i / Math.max(1, items.length - 1);
   // Buttons are the keyboard controls. The rail adds direct pointer scrubbing.
   function scrub(event) {
     const rail = event.currentTarget;
@@ -191,6 +192,7 @@ function effortChoices(label, items, value, select) {
       Math.min(items.length - 1, (event.clientY - rect.top - rail.grabOffset) / size - 0.5)
     );
     rail.style.setProperty("--drag", position * size + "px");
+    rail.style.setProperty("--drag-heat", heat(position));
     rail.preview = Math.round(position);
     for (const [i, button] of rail.parentElement.querySelectorAll("button").entries()) {
       button.toggleAttribute("data-preview", i === rail.preview);
@@ -202,6 +204,7 @@ function effortChoices(label, items, value, select) {
     if (event.type === "pointerup") scrub(event);
     rail.releasePointerCapture(event.pointerId);
     rail.style.removeProperty("--drag");
+    rail.style.removeProperty("--drag-heat");
     for (const button of rail.parentElement.querySelectorAll("button")) button.removeAttribute("data-preview");
     if (event.type === "pointerup" && rail.preview !== index) select(items[rail.preview].value);
   }
@@ -228,6 +231,7 @@ function effortChoices(label, items, value, select) {
       "div",
       {
         className: "t3-orchestrator-track",
+        style:{"--heat":heat(index)},
         "aria-hidden": true,
         onPointerDown: (event) => {
           if (event.button !== 0 || !event.isPrimary) return;
@@ -245,9 +249,9 @@ function effortChoices(label, items, value, select) {
         onPointerUp: finish,
         onPointerCancel: finish,
       },
-      index >= 0 && h("div", { className: "t3o-fill" }, h("i", { style: { transform: offset } })),
+      index >= 0 && h("div", { className: "t3o-fill" }, h("i", { style: { transform: offset } },h("span"),h("span"))),
       items.map((item, i) => h("b", { key: item.value, style: { transform: step(i) } })),
-      index >= 0 && h("em", { style: { transform: offset } }, flame(1 - index / Math.max(1, items.length - 1)))
+      index >= 0 && h("em", { style: { transform: offset } })
     ),
     items.map((item) =>
       h(
@@ -351,21 +355,6 @@ function TargetPicker({ target, providers, change, close }) {
           )
         : h("p", { role: "status" }, "No matching models.")
     )
-  );
-}
-
-function flame(heat) {
-  return h(
-    "svg",
-    {
-      className: "t3o-flame",
-      viewBox: "0 0 24 28",
-      preserveAspectRatio: "none",
-      "aria-hidden": true,
-      style: { height: 0.75 + heat * 0.85 + "rem", animationDuration: 500 - 300 * heat + "ms" },
-    },
-    h("path", { fill: "#8173df", d: "M12 27C-1 27 0 14 6 9Q5 14 10 14Q17 8 11 0Q22 5 19 14L22 10Q27 27 12 27" }),
-    h("path", { fill: "#c3caff", d: "M12 26Q3 22 12 12Q13 18 16 16Q21 23 12 26" })
   );
 }
 

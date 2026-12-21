@@ -7,7 +7,7 @@ function composerBridge(module) {
   const scopeKey = module.mO;
   const createPortal = module.hR?.()?.createPortal;
   const state = store?.getState?.();
-  const required = ["setModelSelection", "setInteractionMode", "setPrompt", "getDraftIdByRef"];
+  const required = ["getDraftIdByRef"];
   if (typeof scopeKey !== "function" || typeof createPortal !== "function"
       || !state?.draftsByThreadKey || required.some((key) => typeof state[key] !== "function")) {
     throw new Error("This T3 build does not expose the supported composer interface.");
@@ -28,32 +28,7 @@ function composerBridge(module) {
     return state.draftsByThreadKey[scopeKey(ref)] ?? state.draftsByThreadKey[state.getDraftIdByRef(ref)] ?? emptyDraft;
   }
 
-  function stage(ref, turn) {
-    const state = store.getState();
-    const { parent, interaction, prompt } = turn;
-    const previous = readDraft(ref).modelSelectionByProvider?.[parent.instanceId];
-    const options = new Map(previous?.model === parent.model ? previous.options?.map(({ id, value }) => [id, value]) : []);
-    for (const [id, value] of Object.entries(parent.options)) options.set(id, value);
-    state.setModelSelection(ref, {
-      instanceId: parent.instanceId,
-      model: parent.model,
-      options: [...options].map(([id, value]) => ({ id, value })),
-    }, { explicit: true, replaceOptions: true });
-    const draft = readDraft(ref);
-    const selected = draft.modelSelectionByProvider?.[draft.activeProvider];
-    if (selected?.instanceId !== parent.instanceId || selected.model !== parent.model
-        || Object.entries(parent.options).some(([id, value]) => !selected.options?.some((item) => item.id === id && item.value === value))) {
-      throw new Error("T3 did not retain the requested model and options.");
-    }
-    state.setInteractionMode(ref, interaction);
-    state.setPrompt(ref, prompt);
-    const prepared = readDraft(ref);
-    if (prepared.prompt !== prompt || prepared.interactionMode !== interaction) {
-      throw new Error("T3 did not retain the prepared prompt and interaction mode.");
-    }
-  }
-
-  return { threadRef, readDraft, stage, createPortal, subscribeDraft: (callback) => store.subscribe?.(callback) ?? (() => {}) };
+  return { threadRef, readDraft, subscribeTurn: module.subscribeTurn, createPortal, subscribeDraft: (callback) => store.subscribe?.(callback) ?? (() => {}) };
 }
 
 const emptyDraft = Object.freeze({});

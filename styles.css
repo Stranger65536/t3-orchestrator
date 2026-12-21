@@ -352,7 +352,26 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 .t3-orchestrator-track .t3o-fill > i {
   position:absolute; border-radius:inherit;
   inset: .35rem 0 0;
-  background: linear-gradient(#8173df, #475fc9);
+  --power:var(--drag-heat,var(--heat));
+  overflow:hidden;
+  background:linear-gradient(#9776ff,#405be1 50%,#6b40e4);
+  filter:brightness(calc(.78 + .42 * var(--power)));
+}
+.t3-orchestrator-track .t3o-fill i span {
+  position:absolute; inset:-25% 0;
+  opacity:calc(.1 + .64 * var(--power));
+  background:radial-gradient(ellipse 29% 48% at 28% 50%,#d3faff,transparent),
+             radial-gradient(ellipse 26% 43% at 75% 52%,#fcabff,transparent);
+  background-size:100% 3rem;
+}
+.t3-orchestrator-track .t3o-fill i span + span {
+  background:radial-gradient(ellipse 40% 48% at 50% 50%,#a7faff,transparent); background-size:100% 2rem; background-position:50% 1rem;
+}
+@keyframes t3o-burn {to{transform:translateY(-3rem)}}
+@keyframes t3o-ember {to{transform:translateY(-2rem)}}
+@media (prefers-reduced-motion:no-preference) {
+  .t3-orchestrator-track .t3o-fill i span {animation:t3o-burn calc(2s - 1.4s * var(--power)) linear infinite}
+  .t3-orchestrator-track .t3o-fill i span + span {animation-name:t3o-ember;animation-delay:-.35s}
 }
 
 .t3-orchestrator-track > b {
@@ -366,7 +385,7 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
   inset: .45rem auto auto .1rem;
   width: 1.1rem;
   height: 1.1rem;
-  background: #fafafa;
+  background: radial-gradient(circle at 35% 24%, #fff9, transparent 43%), conic-gradient(from 25deg,#8a8cc2,#c0fcff,#8e77ed,#5245ad,#dbcdff,#7b9bfb,#8a8cc2);
   box-shadow: 0 1px 4px #0005, 0 0 0 1px #0001;
 }
 
@@ -497,14 +516,12 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 .t3o-pop .t3-orchestrator-reasoning-choices > button {display:block;text-align:left}
 .t3o-pop .t3-orchestrator-picker-results button {display:flex}
 
-.t3o-flame {position:absolute;bottom:0;left:0;width:100%;transform-origin:50% 100%;overflow:visible}
 .t3o-icon[data-icon=claude-only] {color:#df865d}
 .t3o-icon[data-icon=deepseek-opencode-only],.t3o-icon[data-icon=turbo] {color:#7199fc}
 .t3o-icon[data-icon=mixed-claude-codex] {color:#ae8fe7}
 @media (hover:hover) and (pointer:fine) {
   .t3o-pop > button:enabled:hover,.t3-orchestrator-table .t3o-trigger:enabled:hover {background:var(--accent);color:var(--foreground)}
 }
-@keyframes t3o-flicker {from{transform:scale(.96,.88) skewX(-6deg)}to{transform:scale(1.04,1.12) skewX(6deg)}}
 @keyframes t3o-dash {50%{transform:translateX(15%) skewX(-12deg)}}
 @keyframes t3o-turn {50%{transform:rotate(28deg)}}
 @keyframes t3o-scan {50%{transform:scale(1.16)}}
@@ -514,7 +531,6 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
     transition:opacity 160ms cubic-bezier(.23,1,.32,1),transform 160ms cubic-bezier(.23,1,.32,1);
     @starting-style {opacity:0;transform:scale(.97)}
   }
-  .t3o-flame {animation-name:t3o-flicker;animation-direction:alternate;animation-iteration-count:infinite;animation-timing-function:cubic-bezier(.77,0,.175,1)}
   .t3o-icon[data-effect=dash] {--play:t3o-dash}
   .t3o-icon[data-effect=scan] {--play:t3o-scan}
   .t3o-icon[data-effect=turn] {--play:t3o-turn}

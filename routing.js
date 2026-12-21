@@ -145,32 +145,22 @@ function targetLabel(target) {
   return `${target.model} · ${Object.values(target.options).join(" · ")}`;
 }
 
-const turnStart = "T3 Orchestrator turn policy\n";
-const turnEnd = "\nEnd T3 Orchestrator policy\n\n";
-
-function originalPrompt(prompt) {
-  const end = prompt.indexOf(turnEnd);
-  return prompt.startsWith(turnStart) && end !== -1 ? prompt.slice(end + turnEnd.length) : prompt;
-}
-
-function prepareTurn(role, presetId, catalog, prompt, availablePresets = presets) {
-  if (!Object.hasOwn(roles, role) || !Object.hasOwn(availablePresets, presetId)) {
+function prepareTurn(role, presetId, catalog, availablePresets = presets) {
+  if (!Object.hasOwn(roles, role) || (presetId !== "default" && !Object.hasOwn(availablePresets, presetId))) {
     throw new Error("Choose a role and preset.");
   }
-  const preset = availablePresets[presetId];
+  const preset = presetId === "default" ? null : availablePresets[presetId];
   const interaction = modes[role]?.interaction ?? (writeRoles.has(role) ? "default" : "plan");
-  const task = originalPrompt(prompt);
-  if (!task.trim()) throw new Error("Enter a task in the composer first.");
-  const [parent] = candidatesFor(preset, role, catalog, false);
-  if (!parent) throw new Error(`The provider catalog has no exact target for ${roleLabel(role)} in ${preset.label}.`);
+  const parent = preset ? candidatesFor(preset, role, catalog, false)[0] : null;
+  if (preset && !parent) throw new Error(`The provider catalog has no exact target for ${roleLabel(role)} in ${preset.label}.`);
 
   const [, brief, skills] = roles[role];
-  const instructions = [`Role: ${roleLabel(role)}. Preset: ${preset.label}.`, brief];
+  const instructions = [`Role: ${roleLabel(role)}. Preset: ${preset?.label ?? "Default"}.`, brief];
   if (skills) instructions.push(skills);
   if (interaction === "plan") instructions.push("Keep source files read-only.");
   if (role === "planner") instructions.push("Stop after presenting the plan.");
   if (role === "builder") instructions.push("Implement directly. Use repository tools and applicable skills.");
-  if (role === "orchestrator" || role === "quick" || role === "planner") {
+  if (preset && (role === "orchestrator" || role === "quick" || role === "planner")) {
     instructions.push(
       "If delegation is authorized, use T3 native delegate_task with the target JSON below. Set the child title to the exact role label in square brackets followed by a short task name, for example '[Librarian] Check the SDK migration'. Pass one bounded brief with approved scope and expected output. Children must not delegate again.",
       "Recheck the T3 capability catalog for child dispatch and obey existing approvals and tool permissions. Use the first eligible listed target. Try a listed fallback only when the first target was rejected before any work started. Resolve an accepted or ambiguous launch before retrying. Never substitute Auto effort.",
@@ -191,5 +181,5 @@ function prepareTurn(role, presetId, catalog, prompt, availablePresets = presets
     instructions.push(`Ordered target chains by lane: ${JSON.stringify(Object.fromEntries(chains))}`);
   }
 
-  return { parent, interaction, prompt: turnStart + instructions.join("\n") + turnEnd + task };
+  return { parent, interaction, policy: instructions.join("\n") };
 }

@@ -8,17 +8,17 @@ const root = join(__dirname, "..");
 const read = (file) => readFileSync(join(root, file), "utf8");
 const manifest = JSON.parse(read("plugin.json"));
 const program = manifest.entries.web.map(read).join("\n");
-const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "originalPrompt", "composerBridge", "ThreadControls", "validatePreset", "selectedRole", "defaultTarget", "roleFromTitle", "composerAttachGroup", "TargetPicker", "effortChoices", "environmentItem", "symbols","switchModel","modelOptions","isEffort"];
+const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "composerBridge", "ThreadControls", "validatePreset", "selectedRole", "defaultTarget", "roleFromTitle", "composerAttachGroup", "TargetPicker", "effortChoices", "environmentItem", "symbols","switchModel","modelOptions","isEffort"];
 const registrations = [];
 const settings = [];
 let storedPresets;
-const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, composerBridge, ThreadControls, validatePreset, selectedRole, defaultTarget, roleFromTitle, composerAttachGroup, TargetPicker, effortChoices, environmentItem, symbols,switchModel,modelOptions,isEffort } = compileFunction(
+const { presets, modes, roles, candidatesFor, prepareTurn, composerBridge, ThreadControls, validatePreset, selectedRole, defaultTarget, roleFromTitle, composerAttachGroup, TargetPicker, effortChoices, environmentItem, symbols,switchModel,modelOptions,isEffort } = compileFunction(
   `${program}\nreturn { ${output.join(", ")} };`,
   ["host"],
 )({
   register: (slot, component) => registrations.push({ slot, component }),
   settings: (component) => settings.push(component),
-  React: { useState: (value) => [typeof value === "function" ? value() : value, () => {}], useRef: (value) => ({ current: value }) },
+  React: { useLayoutEffect() {}, useState: (value) => [typeof value === "function" ? value() : value, () => {}], useRef: (value) => ({ current: value }) },
   h: (tag, props, ...children) => ({ tag, props, children }),
   storage: { use: (key, fallback) => key === "presets" && storedPresets ? storedPresets : fallback },
 });
@@ -69,10 +69,10 @@ test("loads the packaged extension as the host does", () => {
 test("every preset can prepare a turn in each mode using its exact catalog options", () => {
   for (const preset of Object.keys(presets)) {
     for (const mode of Object.keys(modes)) {
-      const turn = prepareTurn(mode, preset, catalog, "Implement parser validation.");
+      const turn = prepareTurn(mode, preset, catalog);
       assert.ok(Object.keys(turn.parent.options).length);
       assert.ok(!Object.values(turn.parent.options).includes("auto"));
-      assert.equal(originalPrompt(turn.prompt), "Implement parser validation.");
+      assert.ok(turn.policy); assert.equal(turn.prompt,undefined);
     }
   }
 });
@@ -89,10 +89,10 @@ test("implementation uses stronger models and Sonnet always uses medium", () => 
       assert.equal(target.options.effort, "medium");
     }
   }
-  assert.deepEqual(prepareTurn("builder", "codex-only", catalog, "Build.").parent.options, {
+  assert.deepEqual(prepareTurn("builder", "codex-only", catalog).parent.options, {
     reasoningEffort: "high", serviceTier: "priority",
   });
-  assert.equal(prepareTurn("builder", "deepseek-opencode-only", catalog, "Build.").parent.options.variant, "max");
+  assert.equal(prepareTurn("builder", "deepseek-opencode-only", catalog).parent.options.variant, "max");
 });
 
 test("bound lookup and versioned docs use separate effort settings", () => {
@@ -107,9 +107,9 @@ test("mixed fallbacks honor the configured order and skip a missing exact option
   assert.deepEqual(candidatesFor(preset, "planner", catalog).map((target) => target.model), ["claude-opus-5-5", "gpt-6.3-astra"]);
   const partial = structuredClone(catalog);
   partial[0].enabled = false;
-  assert.equal(prepareTurn("builder", "mixed-claude-codex", partial, "Build.").parent.model, "gpt-6.2-sol");
+  assert.equal(prepareTurn("builder", "mixed-claude-codex", partial).parent.model, "gpt-6.2-sol");
   partial[1].models.find(({ id }) => id === "gpt-6.2-sol").capabilities.optionDescriptors[1].options.pop();
-  assert.throws(() => prepareTurn("builder", "mixed-claude-codex", partial, "Build."), /no exact target/);
+  assert.throws(() => prepareTurn("builder", "mixed-claude-codex", partial), /no exact target/);
 });
 
 test("capability snapshots can veto unavailable children without blocking parent selection", () => {
@@ -122,77 +122,43 @@ test("capability snapshots can veto unavailable children without blocking parent
     ] }],
   }];
   assert.equal(candidatesFor(presets["codex-only"], "builder", normalized).length, 0);
-  assert.equal(prepareTurn("builder", "codex-only", normalized, "Build.").parent.model, "gpt-6.2-sol");
+  assert.equal(prepareTurn("builder", "codex-only", normalized).parent.model, "gpt-6.2-sol");
 });
 
 test("plan and quick use bounded specialist sets and re-preparation replaces the header", () => {
-  const plan = prepareTurn("planner", "claude-only", catalog, "Plan a change.");
+  const plan = prepareTurn("planner", "claude-only", catalog);
   assert.equal(plan.interaction, "plan");
-  assert.match(plan.prompt, /librarian \[Librarian\] \(docs\)/);
-  assert.doesNotMatch(plan.prompt, /^builder \[/m);
-  const quick = prepareTurn("quick", "claude-only", catalog, plan.prompt);
+  assert.match(plan.policy, /librarian \[Librarian\] \(docs\)/);
+  assert.doesNotMatch(plan.policy, /^builder \[/m);
+  const quick = prepareTurn("quick", "claude-only", catalog);
   assert.equal(quick.interaction, "default");
-  assert.equal(quick.prompt.match(/T3 Orchestrator turn policy/g).length, 1);
-  assert.match(quick.prompt, /^builder \[/m);
-  assert.doesNotMatch(quick.prompt, /^plan-reviewer \[/m);
-  assert.throws(() => prepareTurn("__proto__", "claude-only", catalog, "Task"), /Choose a role/);
-  assert.throws(() => prepareTurn("planner", "claude-only", catalog, " "), /Enter a task/);
+  assert.equal(quick.policy.match(/Role: Quick/g).length, 1);
+  assert.match(quick.policy, /^builder \[/m);
+  assert.doesNotMatch(quick.policy, /^plan-reviewer \[/m);
+  assert.throws(() => prepareTurn("__proto__", "claude-only", catalog), /Choose a role/);
 });
 
-function fakeComposer({ wrongSelection = false, redirected = false } = {}) {
-  const draftKey = redirected ? "unsent" : "env:thread";
-  const draftsByThreadKey = {
-    [draftKey]: {
-      prompt: "Plan parser validation.",
-      files: [{ id: "keep" }],
-      modelSelectionByProvider: {
-        codex: { model: "gpt-6.2-sol", options: [{ id: "unrelated", value: true }] },
-      },
-    },
-    "other:thread": { prompt: "Keep this draft." },
-  };
-  const draft = draftsByThreadKey[draftKey];
-  const state = {
-    draftsByThreadKey,
-    getDraftIdByRef: () => redirected ? draftKey : null,
-    setModelSelection(ref, selection) {
-      assert.deepEqual(ref, { environmentId: "env", threadId: "thread" });
-      if (wrongSelection) return;
-      draft.activeProvider = selection.instanceId;
-      draft.modelSelectionByProvider[selection.instanceId] = selection;
-    },
-    setInteractionMode(ref, mode) { draft.interactionMode = mode; },
-    setPrompt(ref, prompt) { draft.prompt = prompt; },
-  };
-  const bridge = composerBridge({
-    as: { getState: () => state },
-    mO: ({ environmentId, threadId }) => `${environmentId}:${threadId}`,
-    hR: () => ({ createPortal() {} }),
-  });
-  const ref = bridge.threadRef({ environmentId: "env", threadKey: "env:thread" });
-  return { bridge, ref, state, draft };
-}
-
-test("stages the exact model, mode and prompt while preserving attachments and unrelated drafts", () => {
-  const { bridge, ref, state, draft } = fakeComposer({ redirected: true });
-  const turn = prepareTurn("builder", "codex-only", catalog, draft.prompt);
-  bridge.stage(ref, turn);
-  assert.equal(draft.prompt, turn.prompt);
-  assert.equal(draft.interactionMode, "default");
-  assert.deepEqual(draft.modelSelectionByProvider.codex.options, [
-    { id: "unrelated", value: true }, { id: "reasoningEffort", value: "high" },
-    { id: "serviceTier", value: "priority" },
-  ]);
-  assert.deepEqual(draft.files, [{ id: "keep" }]);
-  assert.equal(state.draftsByThreadKey["other:thread"].prompt, "Keep this draft.");
-  assert.throws(() => bridge.threadRef({ environmentId: "env", threadKey: "other:thread" }), /Open a T3 thread/);
+test("Default keeps native selection and supplies role context only",()=>{
+  const turn=prepareTurn("planner","default",[]);
+  assert.equal(turn.parent,null);
+  assert.equal(turn.interaction,"plan");
+  assert.match(turn.policy,/Role: Plan/);
+  assert.doesNotMatch(turn.policy,/Ordered target chains/);
+  assert.equal(turn.prompt,undefined);
 });
 
-test("a rejected model selection does not stage the prompt", () => {
-  const { bridge, ref, draft } = fakeComposer({ wrongSelection: true });
-  assert.throws(() => bridge.stage(ref, prepareTurn("planner", "codex-only", catalog, draft.prompt)), /did not retain/);
-  assert.equal(draft.prompt, "Plan parser validation.");
-  assert.throws(() => composerBridge({}), /supported composer interface/);
+test("private context is scoped to a single thread and message",async()=>{
+  const {activate}=await import("../server.mjs");
+  let register;
+  globalThis.__t3oContextVersion=1;
+  const dispose=activate({handle(name,fn){register=fn;return ()=>{}}});
+  try {
+    register({threadId:"t",messageId:"a",policy:"Plan only"});
+    assert.deepEqual(globalThis.__t3oContext([],"other","a"),[]);
+    assert.deepEqual(globalThis.__t3oContext([],"t","b"),[]);
+    assert.deepEqual(globalThis.__t3oContext([{text:"existing"}],"t","a").map(c=>c.text),["existing","Plan only"]);
+  } finally { dispose(); delete globalThis.__t3oContextVersion; }
+  assert.equal(globalThis.__t3oContext,undefined);
 });
 
 test("the composer renders exactly two shared menus, including saved custom presets", async () => {
@@ -202,7 +168,7 @@ test("the composer renders exactly two shared menus, including saved custom pres
       .children.filter(child => child?.tag?.name === "Dropdown");
     assert.deepEqual(menus.map(menu=>menu.props.label), ["Orchestrator role","Orchestrator preset"]);
     assert.ok(menus[0].props.items.some(item=>item.icon==="librarian"));
-    assert.deepEqual(menus[1].props.items.map((item) => item.id), ["custom"]);
+    assert.deepEqual(menus[1].props.items.map((item) => item.id), ["default","custom"]);
     assert.equal(selectedRole({ mode: "build" }), "builder");
     assert.equal(selectedRole({ role: "librarian", mode: "build" }), "librarian");
   } finally {
@@ -213,13 +179,13 @@ test("the composer renders exactly two shared menus, including saved custom pres
 test("a saved preset can route a specialist directly and validates explicit effort", () => {
   const lanes = structuredClone(presets["codex-only"].lanes);
   const preset = validatePreset("Research", lanes, presets, "custom", catalog);
-  const turn = prepareTurn("librarian", "custom", catalog, "Check dependency docs.", { custom: preset });
+  const turn = prepareTurn("librarian", "custom", catalog, { custom: preset });
   assert.equal(turn.parent.model, "gpt-6-luna");
-  assert.match(turn.prompt, /Context7 first/);
+  assert.match(turn.policy, /Context7 first/);
   assert.throws(() => validatePreset("Codex only", lanes, presets, "custom", catalog), /already exists/);
   lanes.docs[0].options.reasoningEffort = "auto";
   assert.throws(() => validatePreset("Research", lanes, presets, "custom", catalog), /explicit effort/);
-  assert.throws(() => prepareTurn("librarian", "custom", catalog, "Check docs.", {}), /Choose a role and preset/);
+  assert.throws(() => prepareTurn("librarian", "custom", catalog, {}), /Choose a role and preset/);
 });
 
 test("settings can add, edit, and remove a preset while retaining the built-in presets", async () => {
@@ -305,7 +271,7 @@ test("a native role fills the picker and recognized subagent titles carry their 
   assert.equal(selectedRole({}, { interactionMode: "plan" }), "planner");
   assert.equal(selectedRole({}), "orchestrator");
   assert.equal(roleFromTitle("Work that mentions [Librarian] later"), null);
-  assert.match(prepareTurn("orchestrator", "claude-only", catalog, "Task").prompt, /Set the child title to the exact role label/);
+  assert.match(prepareTurn("orchestrator", "claude-only", catalog).policy, /Set the child title to the exact role label/);
 });
 
 test("model defaults and save validation handle native Fast and model-specific effort choices", () => {
@@ -421,4 +387,27 @@ test("each built-in role and preset has a distinct glyph", () => {
   const ids = [...Object.keys(roles), ...Object.keys(presets)];
   assert.ok(ids.every(id => symbols[id]));
   assert.equal(new Set(ids.map(id => symbols[id])).size, ids.length);
+});
+
+test("send hook retains native selection in Default and resolves an explicit route for named presets", async () => {
+  let route, saved = {role:"builder",preset:"default"};
+  const chat={threadKey:"env:thread",environmentId:"env",providers:catalog};
+  const policies=[];
+  const get=(key,fallback)=>key.startsWith("thread:")?saved:fallback;
+  const component=compileFunction(program+"\nreturn ThreadControls;",["host"])({
+    register(){},settings(){},h:()=>null,storage:{get,use:get},
+    React:{useLayoutEffect:fn=>fn(),useState:v=>[v,()=>{}],useRef:()=>({current:null})},
+    chat:{last:()=>chat},server:{call:async(name,args)=>{policies.push(args);return true;}},
+  });
+  component({chat,bridge:{threadRef:()=>({threadId:"thread"}),subscribeTurn(key,fn){assert.equal(key,chat.threadKey);route=fn;}}});
+  const selection={instanceId:"codex",model:"gpt-6.3-astra",options:[]};
+  assert.deepEqual(await route("one",selection),{interactionMode:"default"});
+  saved={role:"builder",preset:"codex-only"};
+  const next=await route("two",selection);
+  assert.equal(next.modelSelection.model,"gpt-6.2-sol");
+  assert.deepEqual(next.modelSelection.options,[{id:"reasoningEffort",value:"high"},{id:"serviceTier",value:"priority"}]);
+  assert.equal(selection.model,"gpt-6.3-astra");
+  assert.deepEqual(policies.map(p=>p.messageId),["one","two"]);
+  assert.match(policies[0].policy,/Role: Build/);
+  assert.ok(policies.every(p=>!Object.hasOwn(p,"message")));
 });
