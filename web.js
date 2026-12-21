@@ -14,7 +14,6 @@ function ThreadControls({ chat, bridge, thread }) {
   const preset = Object.hasOwn(all, saved.preset) ? saved.preset : "";
   const [status, setStatus] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const [menu, setMenu] = React.useState(null);
   const preparing = React.useRef(false);
 
   async function save(change) {
@@ -23,22 +22,6 @@ function ThreadControls({ chat, bridge, thread }) {
       setStatus("");
     } catch (error) {
       setStatus(error.message);
-    }
-  }
-
-  async function openMenu(event, field, items) {
-    const trigger = event.currentTarget;
-    const { left, bottom } = trigger.getBoundingClientRect();
-    if (trigger.dataset) trigger.dataset.pointerMotion = String(event.detail > 0);
-    setMenu(field);
-    try {
-      const id = await host.contextMenu(items, { x: left, y: bottom + 4 });
-      if (id && items.some((item) => item.id === id)) await save({ [field]: id });
-    } catch (error) {
-      setStatus(error.message);
-    } finally {
-      setMenu(null);
-      if (trigger.isConnected) trigger.focus({ preventScroll: true });
     }
   }
 
@@ -89,15 +72,11 @@ function ThreadControls({ chat, bridge, thread }) {
   const roleChoices = ["orchestrator", "planner", "builder", "quick", ...participantRoles.filter((id) => !Object.hasOwn(modes, id))]
     .map((id) => ({ id, label: roleLabel(id), checked: id === role }));
   const presetChoices = Object.entries(all).map(([id, item]) => ({ id, label: item.label, checked: id === preset }));
-  const trigger = (field, label, current, items) => {
-    const descriptionId = `t3-orchestrator-${chat.threadKey}-${field}`;
-    return h("button", {
-      type: "button", className: "t3-orchestrator-trigger", title: label, "aria-label": label,
-      "aria-describedby": descriptionId, "aria-haspopup": "menu", "aria-expanded": menu === field,
-      disabled: busy || items.length === 0,
-      onClick: (event) => openMenu(event, field, items),
-    }, h("span", { id: descriptionId }, current), h("span", { className: "t3-orchestrator-chevron", "aria-hidden": true }));
-  };
+  const trigger = (field, label, current, items) => h(Dropdown, {
+    label, current, kind:field, icon:items.find(item => item.checked)?.id ?? "layers",
+    disabled:busy || !items.length, items:items.map(item => ({...item, icon:item.id})),
+    select:id => save({[field]:id}),
+  });
   return h("div", { className: "t3-orchestrator-controls" },
     trigger("role", "Orchestrator role", roleLabel(role), roleChoices),
     trigger("preset", "Orchestrator preset", all[preset]?.label ?? "Choose preset", presetChoices),

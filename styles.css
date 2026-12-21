@@ -426,7 +426,7 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
   inset: 0 auto 0 0;
   width: 1.3rem;
   border-radius: 1rem;
-  overflow: clip;
+  overflow:visible;
   background: color-mix(in srgb, var(--foreground) 8%, transparent);
   touch-action: none;
   cursor: ns-resize;
@@ -439,7 +439,9 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
   border-radius: inherit;
 }
 
-.t3-orchestrator-track > i {
+.t3-orchestrator-track > .t3o-fill {inset:0;overflow:clip}
+.t3-orchestrator-track .t3o-fill > i {
+  position:absolute; border-radius:inherit;
   inset: .35rem 0 0;
   background: linear-gradient(#8173df, #475fc9);
 }
@@ -509,11 +511,11 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
     transition: transform 150ms cubic-bezier(.23, 1, .32, 1);
   }
 
-  .t3-orchestrator-picker[data-pointer-motion="true"] .t3-orchestrator-track > :is(i, em) {
+  :is(.t3-orchestrator-picker,.t3o-effort)[data-pointer-motion="true"] .t3-orchestrator-track :is(i, em) {
     transition: transform var(--orchestrator-duration) var(--orchestrator-move);
   }
 
-  .t3-orchestrator-picker[data-pointer-motion="true"] .t3-orchestrator-track:active > :is(i, em) {
+  :is(.t3-orchestrator-picker,.t3o-effort)[data-pointer-motion="true"] .t3-orchestrator-track:active :is(i, em) {
     transition: none;
   }
 
@@ -545,3 +547,127 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
     max-inline-size: 65vw;
   }
 }
+
+/* Shared menu surfaces */
+.t3-orchestrator-settings {
+  font: 400 .8125rem/1.4 system-ui,sans-serif;
+  gap: .75rem;
+}
+.t3-orchestrator-settings button, .t3-orchestrator-controls .t3o-trigger {
+  display:inline-flex; align-items:center; justify-content:center; gap:.38rem;
+  min-height:1.75rem; padding:.25rem .55rem; border:0; border-radius:.5rem;
+  background:color-mix(in srgb,var(--foreground) 6%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground) 8%,transparent);
+  color:var(--foreground); font-weight:400; cursor:pointer;
+}
+.t3-orchestrator-controls .t3o-trigger {min-height:1.5rem; color:var(--muted-foreground); padding-inline:.4rem}
+.t3o-icon { flex:none; width:1rem; height:1rem; vertical-align:middle }
+.t3o-trigger > span,.t3-orchestrator-disclosure summary > span:first-of-type {
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.t3o-trigger > .t3o-icon:last-child {width:.8rem; opacity:.58; margin-left:auto}
+.t3o-trigger[aria-expanded=true] > .t3o-icon:last-child {transform:rotate(180deg)}
+.t3-orchestrator-disclosure > summary {gap:.4rem; padding:.5rem .85rem; min-height:2.75rem}
+.t3-orchestrator-disclosure summary > span:first-of-type {flex:1}
+.t3-orchestrator-disclosure-chevron {margin-inline:.4rem .1rem}
+.t3-orchestrator-settings .t3o-action {
+  width:1.65rem; min-height:1.65rem; padding:0; border-radius:.42rem;
+  background:transparent; box-shadow:none; color:var(--muted-foreground)
+}
+.t3o-action:has([data-icon=remove]):enabled:hover {color:var(--destructive,#ee6767)}
+.t3-orchestrator-settings .t3o-action:disabled {opacity:.25}
+.t3-orchestrator-settings .t3-orchestrator-primary {background:var(--primary);color:var(--primary-foreground);font-weight:500}
+.t3-orchestrator-settings .t3-orchestrator-primary:enabled:hover {background:color-mix(in srgb,var(--primary) 88%,var(--background))}
+.t3-orchestrator-settings form .t3-orchestrator-settings-actions {justify-content:flex-end}
+.t3-orchestrator-table :is(th,td) {vertical-align:middle;padding:.25rem .35rem}
+.t3-orchestrator-table th {padding-left:.65rem}
+.t3-orchestrator-table thead th {padding-block:.48rem;font-weight:400}
+.t3-orchestrator-table tbody th {font-weight:400}
+.t3-orchestrator-table td > .t3o-trigger {
+  width:100%; max-width:15rem; justify-content:flex-start; text-align:left;
+  padding-inline:.42rem; background:color-mix(in srgb,var(--foreground) 3%,transparent);
+  box-shadow:none; gap:.25rem; white-space:nowrap;
+}
+.t3-orchestrator-table .t3o-trigger + .t3o-trigger {margin-top:.25rem}
+.t3-orchestrator-settings .t3o-trigger[aria-expanded=true],.t3-orchestrator-controls .t3o-trigger[aria-expanded=true] {
+  background:var(--accent);color:var(--foreground);box-shadow:inset 0 0 0 1px var(--border)
+}
+.t3o-pop {
+  position:fixed; inset:auto; margin:0; padding:.3rem; box-sizing:border-box;
+  width:min(15rem,calc(100vw - 1rem)); max-height:min(24rem,80vh); overflow:auto; overscroll-behavior:contain;
+  border:1px solid color-mix(in srgb,var(--foreground) 15%,transparent); border-radius:.88rem;
+  background:var(--popover,var(--background)); color:var(--popover-foreground,var(--foreground));
+  box-shadow:0 0 0 1px #0003,0 5px 18px #0003,inset 0 1px 0 #ffffff10;
+  font:400 .8125rem/1.35 system-ui,sans-serif;
+}
+.t3o-pop.t3o-environment,.t3o-pop.t3o-preset {width:min(19rem,calc(100vw - 1rem))}
+.t3o-pop.t3o-effort {width:min(11rem,calc(100vw - 1rem));padding:.5rem}
+.t3o-pop.t3o-model {width:min(45rem,calc(100vw - 1rem));padding:0}
+.t3o-pop .t3-orchestrator-picker {border:0; box-shadow:none; transition:none}
+.t3o-pop button {box-shadow:none; justify-content:flex-start}
+.t3o-pop > button {
+  display:flex; align-items:center; gap:.55rem; text-align:left;
+  width:100%; padding:.45rem .5rem; border:none; background:transparent;
+  color:inherit; font:inherit; border-radius:.52rem; cursor:pointer;
+}
+.t3o-pop > button > span {flex:1; overflow-wrap:anywhere}
+.t3o-pop small {display:block;font-size:.75rem;color:var(--muted-foreground);margin-top:.08rem}
+.t3o-pop > button[aria-checked=true],.t3o-pop > button:focus-visible {background:color-mix(in srgb,var(--foreground) 7%,transparent)}
+.t3o-environment > button:first-child {margin-bottom:.6rem;position:relative}
+.t3o-environment > button:first-child::after {content:"";position:absolute;inset:auto .45rem -.34rem;height:1px;background:var(--border)}
+.t3o-pop .t3-orchestrator-reasoning-choices > button {display:block;text-align:left}
+.t3o-pop .t3-orchestrator-picker-results button {display:flex}
+.t3o-pop .t3-orchestrator-picker-rail button {justify-content:flex-start}
+.t3o-flame {position:absolute;bottom:0;left:0;width:100%;transform-origin:50% 100%;overflow:visible}
+.t3o-icon[data-icon=claude-only] {color:#df865d}
+.t3o-icon[data-icon=deepseek-opencode-only],.t3o-icon[data-icon=turbo] {color:#7199fc}
+.t3o-icon[data-icon=mixed-claude-codex] {color:#ae8fe7}
+@media (hover:hover) and (pointer:fine) {
+  .t3o-pop > button:enabled:hover,.t3-orchestrator-table .t3o-trigger:enabled:hover {background:var(--accent);color:var(--foreground)}
+}
+@keyframes t3o-flicker {from{transform:scale(.96,.88) skewX(-6deg)}to{transform:scale(1.04,1.12) skewX(6deg)}}
+@keyframes t3o-dash {50%{transform:translateX(15%) skewX(-12deg)}}
+@keyframes t3o-turn {50%{transform:rotate(28deg)}}
+@keyframes t3o-scan {50%{transform:scale(1.16)}}
+@keyframes t3o-lift {50%{transform:translateY(-15%)}}
+@media (prefers-reduced-motion:no-preference) {
+  .t3o-pop[data-pointer-motion=true] {
+    transition:opacity 160ms cubic-bezier(.23,1,.32,1),transform 160ms cubic-bezier(.23,1,.32,1);
+    @starting-style {opacity:0;transform:scale(.97)}
+  }
+  .t3o-flame {animation-name:t3o-flicker;animation-direction:alternate;animation-iteration-count:infinite;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+  .t3o-icon[data-effect=dash] {--play:t3o-dash}
+  .t3o-icon[data-effect=scan] {--play:t3o-scan}
+  .t3o-icon[data-effect=turn] {--play:t3o-turn}
+  .t3o-icon[data-effect=lift] {--play:t3o-lift}
+  .t3o-trigger[data-pointer-motion=true] > .t3o-icon:last-child {transition:transform 150ms cubic-bezier(.23,1,.32,1)}
+  .t3o-trigger[data-pointer-motion=true] > .t3o-icon:first-child:not(:last-child),
+  .t3o-pop[data-pointer-motion=true] button:is([aria-checked=true],[aria-pressed=true]) > .t3o-icon:first-child {
+    animation:var(--play) 250ms cubic-bezier(.77,0,.175,1) 2
+  }
+  @media (hover:hover) and (pointer:fine) {
+    .t3o-pop button:hover > .t3o-icon:first-child,.t3o-trigger:hover > .t3o-icon:first-child:not(:last-child) {animation:var(--play) 250ms cubic-bezier(.77,0,.175,1) 2}
+  }
+}
+@media (prefers-contrast:more) {.t3o-pop,.t3o-trigger {outline:1px solid currentColor}}
+
+.t3-orchestrator-controls .t3o-pop > button {
+  max-inline-size:none; block-size:auto; padding:.45rem .5rem; font:inherit;
+}
+.t3o-pop > button:focus-visible {outline:1px solid var(--ring);outline-offset:-1px}
+.t3o-pop .t3-orchestrator-reasoning-choices > button:focus-visible {outline-offset:-2px}
+.t3-orchestrator-controls .t3o-trigger {min-inline-size:0}
+.t3o-pop .t3o-icon[data-icon=check] {margin-left:auto}
+.t3o-icon[data-icon=quick],.t3o-icon[data-icon=turbo] {color:color-mix(in srgb,var(--foreground) 65%,#829aff)}
+@media (prefers-reduced-motion:no-preference) {
+  .t3o-icon[data-icon=planner],.t3o-icon[data-icon=plan-writer],.t3o-icon[data-icon=librarian] {--play:t3o-page}
+  .t3o-icon[data-icon=profiler],.t3o-icon[data-icon=test-engineer] {--play:t3o-pulse}
+  .t3o-icon[data-icon=deepseek-opencode-only] {--play:t3o-wave}
+  .t3o-icon[data-icon=turbo] {--play:t3o-turbo}
+  .t3o-icon[data-icon=security-reviewer] {--play:t3o-shield}
+}
+@keyframes t3o-page {50%{transform:perspective(4rem) rotateY(-35deg)}}
+@keyframes t3o-pulse {50%{transform:scaleY(1.2)}}
+@keyframes t3o-wave {50%{transform:translateY(-12%) rotate(-14deg)}}
+@keyframes t3o-turbo {30%,70%{transform:translateX(18%) skewX(-15deg)}50%{transform:translateX(-6%)}}
+@keyframes t3o-shield {50%{transform:translateY(-8%) scale(1.12)}}

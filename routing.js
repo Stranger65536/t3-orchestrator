@@ -99,7 +99,7 @@ const quickRoles = new Set(["explorer", "librarian", "builder"]);
 const presetStorageKey = "presets";
 
 function roleLabel(role) {
-  return modes[role]?.label ?? role.split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
+  return modes[role]?.label ?? ({"ci-helper":"CI Helper","npm-helper":"npm Helper"})[role] ?? role.split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
 }
 
 function roleFromTitle(title) {

@@ -8,12 +8,11 @@ const root = join(__dirname, "..");
 const read = (file) => readFileSync(join(root, file), "utf8");
 const manifest = JSON.parse(read("plugin.json"));
 const program = manifest.entries.web.map(read).join("\n");
-const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "originalPrompt", "composerBridge", "ThreadControls", "validatePreset", "selectedRole", "defaultTarget", "roleFromTitle", "composerAttachGroup", "TargetPicker", "effortChoices"];
+const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "originalPrompt", "composerBridge", "ThreadControls", "validatePreset", "selectedRole", "defaultTarget", "roleFromTitle", "composerAttachGroup", "TargetPicker", "effortChoices", "environmentItem", "symbols"];
 const registrations = [];
 const settings = [];
 let storedPresets;
-let menuItems;
-const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, composerBridge, ThreadControls, validatePreset, selectedRole, defaultTarget, roleFromTitle, composerAttachGroup, TargetPicker, effortChoices } = compileFunction(
+const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, composerBridge, ThreadControls, validatePreset, selectedRole, defaultTarget, roleFromTitle, composerAttachGroup, TargetPicker, effortChoices, environmentItem, symbols } = compileFunction(
   `${program}\nreturn { ${output.join(", ")} };`,
   ["host"],
 )({
@@ -22,7 +21,6 @@ const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, compo
   React: { useState: (value) => [typeof value === "function" ? value() : value, () => {}], useRef: (value) => ({ current: value }) },
   h: (tag, props, ...children) => ({ tag, props, children }),
   storage: { use: (key, fallback) => key === "presets" && storedPresets ? storedPresets : fallback },
-  contextMenu: async (items) => { menuItems = items; return null; },
 });
 
 function capability(id, values) {
@@ -197,17 +195,14 @@ test("a rejected model selection does not stage the prompt", () => {
   assert.throws(() => composerBridge({}), /supported composer interface/);
 });
 
-test("the composer renders exactly two native menus, including saved custom presets", async () => {
+test("the composer renders exactly two shared menus, including saved custom presets", async () => {
   storedPresets = { custom: { ...presets["claude-only"], label: "My preset" } };
   try {
     const menus = ThreadControls({ chat: { threadKey: "env:thread" }, bridge: {} })
-      .children.filter((child) => child?.props?.["aria-haspopup"] === "menu");
-    assert.deepEqual(menus.map((menu) => menu.props["aria-label"]), ["Orchestrator role", "Orchestrator preset"]);
-    const event = { currentTarget: { getBoundingClientRect: () => ({ left: 0, bottom: 0 }) } };
-    await menus[0].props.onClick(event);
-    assert.ok(menuItems.some((item) => item.id === "librarian"));
-    await menus[1].props.onClick(event);
-    assert.deepEqual(menuItems.map((item) => item.id), ["custom"]);
+      .children.filter(child => child?.tag?.name === "Dropdown");
+    assert.deepEqual(menus.map(menu=>menu.props.label), ["Orchestrator role","Orchestrator preset"]);
+    assert.ok(menus[0].props.items.some(item=>item.icon==="librarian"));
+    assert.deepEqual(menus[1].props.items.map((item) => item.id), ["custom"]);
     assert.equal(selectedRole({ mode: "build" }), "builder");
     assert.equal(selectedRole({ role: "librarian", mode: "build" }), "librarian");
   } finally {
@@ -266,18 +261,18 @@ test("settings can add, edit, and remove a preset while retaining the built-in p
     cursor = 0;
     const tree = renderSettings();
     const scope = presetId ? find(tree, (item) => item.tag === "details" && item.props.key === presetId) : tree;
-    const node = find(scope, (item) => (item.tag === tag || item.tag?.name === tag) && (!label || item.children.includes(label)));
+    const node = find(scope, (item) => (item.tag === tag || item.tag?.name === tag) && (!label || item.children.includes(label) || item.props?.["aria-label"] === label));
     assert.ok(node, label ?? tag);
     return node.props;
   }
   const change = (value) => ({ target: { value } });
-  const submit = () => control("form").onSubmit({ preventDefault() {} });
+  const submit = () => control("form",null, states.find(s=>s?.lanes)?.id || undefined).onSubmit({ preventDefault() {} });
 
   cursor = 0;
   const initial = renderSettings();
   const disclosures = initial.children.filter((child) => child?.tag === "details");
   assert.equal(disclosures.length, 4);
-  assert.ok(disclosures.every((item) => item.props.open === undefined));
+  assert.ok(disclosures.every((item) => item.props.open === true));
   assert.equal(find(initial, (item) => item.tag === "select"), undefined);
   control("button", "Add preset").onClick();
   control("input").onChange(change("Docs"));
@@ -286,7 +281,7 @@ test("settings can add, edit, and remove a preset while retaining the built-in p
   assert.ok(id);
   assert.deepEqual(stored[id].lanes, presets["claude-only"].lanes);
 
-  control("button", "Edit preset", id).onClick();
+  control("button", "Edit preset", id).onClick({preventDefault(){}});
   control("input").onChange(change("Docs revised"));
   const lanes = structuredClone(stored[id].lanes);
   lanes.docs = [lanes.lookup[0]];
@@ -295,10 +290,10 @@ test("settings can add, edit, and remove a preset while retaining the built-in p
   assert.equal(stored[id].label, "Docs revised");
   assert.equal(stored[id].lanes.docs[0].options.effort, "low");
 
-  await control("button", "Remove preset", id).onClick();
+  await control("button", "Remove preset", id).onClick({preventDefault(){}});
   assert.ok(stored[id]);
   confirmDelete = true;
-  await control("button", "Remove preset", id).onClick();
+  await control("button", "Remove preset", id).onClick({preventDefault(){}});
   assert.deepEqual(stored, presets);
 });
 
@@ -406,4 +401,20 @@ test("search Enter never submits a preset, including when there are no results",
   enter();
   assert.equal(prevented, 2);
   assert.equal(chosen, 1);
+});
+
+test("environment rows use native labels and display only the endpoint host", () => {
+  const item = environmentItem("local", { entry: { target: {
+    label: "Cabana WSL (Ubuntu)", httpBaseUrl: "http://127.0.0.1:3774/path?query=value",
+  } } });
+  assert.equal(item.label, "Cabana WSL (Ubuntu)");
+  assert.equal(item.detail, "127.0.0.1:3774");
+  assert.equal(item.icon, "linux");
+  assert.equal(environmentItem("offline", null).label, "offline");
+});
+
+test("each built-in role and preset has a distinct glyph", () => {
+  const ids = [...Object.keys(roles), ...Object.keys(presets)];
+  assert.ok(ids.every(id => symbols[id]));
+  assert.equal(new Set(ids.map(id => symbols[id])).size, ids.length);
 });
