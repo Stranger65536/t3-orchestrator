@@ -11,7 +11,7 @@ const manifest = require("../plugin.json");
 const root = path.resolve(__dirname,"..");
 const files = ["plugin.json", ...manifest.entries.web, ...manifest.entries.styles,manifest.entries.server];
 
-test("clean checkout produces identical package bytes and both pinned upgrades", async t=>{
+test("clean checkout produces identical package bytes and all pinned upgrades", async t=>{
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),"t3-clean-"));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   for(const f of [...files,"package.json","tools"])
@@ -27,7 +27,7 @@ test("clean checkout produces identical package bytes and both pinned upgrades",
   const text = first.at(-1).toString();
   const patch = JSON.parse(text.match(/^const HOOK_PATCH = (.*);$/m)[1]);
   assert.deepEqual(patch,makePatch());
-  assert.equal(patch.upgrades.length,2);
+  assert.equal(patch.upgrades.length,3);
   const server = path.join(dir,"dist/package/server.mjs");
   const lib = await import(pathToFileURL(server));
   const handlers = {};
@@ -43,6 +43,21 @@ test("clean checkout produces identical package bytes and both pinned upgrades",
   const archive=path.join(dir,"test.asar");
   const entry={offset:"0",size:5};
   writeAsar({header:{files:{main:entry}},files:new Map([["main",entry]]),read:()=>Buffer.from("stock")},new Map(),archive);
+  const runtime = {key:"runtime",before:sha256("old"),after:sha256("new"),edits:[{from:"old",to:"new"}]};
+  const dual=path.join(dir,"dual.asar"),stage=dual+".stage";
+  function dualArchive(value){
+    const files={main:{offset:"0",size:5},runtime:{offset:"5",size:value.length}};
+    writeAsar({header:{files},files:new Map(Object.entries(files)),
+      read:key=>Buffer.from(key==="main"?"stock":value)},new Map(),dual);
+  }
+  dualArchive("bad");
+  await assert.rejects(worker.stageHookArchive({archive:dual,stage,patch:{...mini,runtime}}), /not supported/);
+  assert.equal(fs.existsSync(stage),false);
+  assert.equal(readAsar(dual).read("main").toString(),"stock");
+  dualArchive("old");
+  await worker.stageHookArchive({archive:dual,stage,patch:{...mini,runtime}});
+  assert.equal(readAsar(stage).read("main").toString(),"patched");
+  assert.equal(readAsar(stage).read("runtime").toString(),"new");
   const activePlan=path.join(dir,"active.json"), file=path.join(dir,"launch.json");
   const job={archive,activePlan,token:"first",backup:archive+".backup",stage:archive+".pending",operation:"install"};
   async function prepare(plan){
@@ -59,7 +74,7 @@ test("clean checkout produces identical package bytes and both pinned upgrades",
   // Load the pinned native host twice to model a process restart. Intercept
   // registration only, so the real policy writer and resolver run on disk.
   const hostFile=path.join(dir,"host.mjs");
-  fs.writeFileSync(hostFile,require("../tools/t3ex/inputs.json").managedHost+"\nexport {t3xCreateServerHost};");
+  fs.writeFileSync(hostFile,require("../tools/mobile-host.cjs").mobileHost(require("../tools/t3ex/inputs.json").managedHost)+"\nexport {t3xCreateServerHost};");
   const {t3xCreateServerHost}=await import(pathToFileURL(hostFile));
   const hostDir=path.join(dir,"host"), id=manifest.id;
   const scope={threadId:"local",environmentId:"test"};

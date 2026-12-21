@@ -80,28 +80,44 @@ async function readHookTarget(file, key) {
   }
 }
 
+async function verifiedDigest(file, patch) {
+  const digest = sha256(await readHookTarget(file, patch.key));
+  if (patch.runtime) {
+    const expected = digest === patch.after ? patch.runtime.after : patch.runtime.before;
+    if (sha256(await readHookTarget(file, patch.runtime.key)) !== expected)
+      throw new Error("The T3EX runtime does not match the expected hook version.");
+  }
+  return digest;
+}
+
 export async function stageHookArchive({ archive, stage, patch }) {
   const originalHash = await archiveHash(archive);
   const asar = readAsar(archive);
-  const original = asar.read(patch.key);
-  const digest = sha256(original);
-  const edits = digest === patch.before ? patch.edits : patch.upgrades.find(u => digest === u.before)?.edits;
-  if (!edits) throw new Error("This T3EX backend build is not supported by the patcher.");
-  let code = original.toString("utf8");
-  for (const edit of edits) {
-    const at = code.indexOf(edit.from);
-    if (at < 0 || code.indexOf(edit.from, at + edit.from.length) >= 0)
-      throw new Error("A patch anchor did not match the installed backend.");
-    code = code.slice(0, at) + edit.to + code.slice(at + edit.from.length);
+  const replacements = new Map();
+  for (const entry of [patch, patch.runtime].filter(Boolean)) {
+    replacements.set(entry.key, patchEntry(asar.read(entry.key), entry));
   }
-  const patched = Buffer.from(code);
-  if (sha256(patched) !== patch.after) throw new Error("The replacement backend failed verification.");
+  function patchEntry(original, patch) {
+    const digest = sha256(original);
+    const edits = digest === patch.before ? patch.edits : patch.upgrades?.find(u => digest === u.before)?.edits;
+    if (!edits) throw new Error("This T3EX backend build is not supported by the patcher.");
+    let code = original.toString("utf8");
+    for (const edit of edits) {
+      const at = code.indexOf(edit.from);
+      if (at < 0 || code.indexOf(edit.from, at + edit.from.length) >= 0)
+        throw new Error("A patch anchor did not match the installed backend.");
+      code = code.slice(0, at) + edit.to + code.slice(at + edit.from.length);
+    }
+    const patched = Buffer.from(code);
+    if (sha256(patched) !== patch.after) throw new Error("The replacement backend failed verification.");
+    return patched;
+  }
   // Reserve a unique sibling of the archive on the same volume for atomic replacement.
   fs.closeSync(fs.openSync(stage, "wx", 0o600));
   try {
-    const headerHash = writeAsar(asar, new Map([[patch.key, patched]]), stage);
+    const headerHash = writeAsar(asar, replacements, stage);
     if (
-      sha256(await readHookTarget(stage, patch.key)) !== patch.after ||
+      (await verifiedDigest(stage, patch)) !== patch.after ||
       (await archiveHash(archive)) !== originalHash
     ) {
       throw new Error("The installed archive changed while preparing the hook.");
@@ -121,8 +137,8 @@ export async function prepareExternalArchive(planFile) {
   let hashes;
   if (job.operation === "restore") {
     if (
-      sha256(await readHookTarget(job.archive, patch.key)) !== patch.after ||
-      sha256(await readHookTarget(job.restoreSource, patch.key)) !== patch.before
+      (await verifiedDigest(job.archive, patch)) !== patch.after ||
+      (await verifiedDigest(job.restoreSource, patch)) !== patch.before
     ) {
       throw new Error("The installed hook or pre-hook backup changed. Restore was stopped.");
     }
@@ -137,7 +153,7 @@ export async function prepareExternalArchive(planFile) {
       if (
         installed.files.size !== saved.files.size ||
         [...installed.files.keys()].some(
-          (key) => !saved.files.has(key) || (key !== patch.key && !installed.read(key).equals(saved.read(key)))
+          (key) => !saved.files.has(key) || (key !== patch.key && key !== patch.runtime?.key && !installed.read(key).equals(saved.read(key)))
         )
       ) {
         throw new Error("The historical backup differs outside the hook module.");
@@ -259,7 +275,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       plist,
       terminal,
       desktopPid: process.ppid,
-      digest: sha256(await readHookTarget(archive, patch.key)),
+      digest: (await verifiedDigest(archive, patch)),
     };
   }
 
@@ -288,7 +304,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       const [job, previous] = await Promise.all([readJson(planPath), readJson(statusPath)]);
       if (previous?.state !== "installed" || !job) return;
       if (job.operation === "restore") {
-        if (!t3x.delegation && sha256(await readHookTarget(job.archive, patch.key)) === patch.before) {
+        if (!t3x.delegation && (await verifiedDigest(job.archive, patch)) === patch.before) {
           await writeJson(statusPath, { state: "ready", step: "complete", message: "Stock T3EX archive restored." });
         } else {
           await writeJson(statusPath, {
@@ -395,7 +411,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       .reverse()) {
       const candidate = path.join(folder, entry.name);
       try {
-        if (sha256(await readHookTarget(candidate, patch.key)) === patch.before) {
+        if ((await verifiedDigest(candidate, patch)) === patch.before) {
           const receipt = await readJson(candidate + ".receipt.json");
           if (receipt && (receipt.name !== entry.name || !/^[a-f0-9]{64}$/.test(receipt.sha256)))
             throw new Error("Invalid rollback receipt for " + entry.name);

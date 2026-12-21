@@ -273,6 +273,7 @@ test("settings can add, edit, and remove a preset while retaining the built-in p
       useAtom: () => new Map([["env", catalog]]),
     },
     confirm: async () => confirmDelete,
+    server: { call: async name => assert.equal(name, "mobile.catalog") },
     storage: {
       use: (key, fallback) => stored ?? fallback,
       get: (key, fallback) => stored ?? fallback,

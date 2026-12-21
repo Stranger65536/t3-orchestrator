@@ -62,7 +62,14 @@ async function clearPresetThreads(id, keys) {
   }
 }
 
-function reconcileThreadPreset(chat) {
+let publishedCatalog;
+async function publishMobileCatalog(configs) {
+  if (publishedCatalog === configs) return;
+  await host.server.call("mobile.catalog", configs);
+  publishedCatalog = configs;
+}
+
+function reconcileThreadPreset(chat, thread) {
   const key = "thread:" + chat.threadKey;
   const scope = delegationScope(chat);
   const previous = presetSyncs.get(key) ?? Promise.resolve();
@@ -72,6 +79,16 @@ function reconcileThreadPreset(chat) {
       const backend = await host.server.call("delegation.status", scope);
       const configs = host.storage.get(presetStorageKey, presets);
       let current = host.storage.get(key, {});
+      const shared = backend.mobile && readyHook(backend);
+      if (shared) {
+        await publishMobileCatalog(configs);
+        const remote = backend.selection;
+        if (remote?.revision && remote.revision !== current.mobileRevision) {
+          current = { ...current, role: remote.role, preset: remote.preset,
+            presetExplicit: true, mobileRevision: remote.revision };
+          await host.storage.set(key, current);
+        }
+      }
       const choice = threadPreset(current, configs);
       let id = choice.id;
       const explicitDefault = id === "default" && (choice.explicit || choice.missing);
@@ -94,12 +111,15 @@ function reconcileThreadPreset(chat) {
       const policy = delegationPolicy(id, configs);
       if (backend.remote && policy) throw new Error("Preset enforcement is unavailable for this remote thread.");
       if (policy && !readyHook(backend)) throw new Error("Repair preset enforcement in Orchestrator Settings before sending.");
-      if (
-        backend.version === 1 &&
-        JSON.stringify(backend.policy) !== JSON.stringify(policy) &&
-        (policy || explicitDefault)
-      ) {
-        await host.server.call("delegation.apply", { ...scope, policy });
+      const selection = shared && {
+        role: selectedRole(current, thread), preset: id, revision: backend.selection?.revision ?? null,
+      };
+      const selectionChanged = shared &&
+        (selection.role !== backend.selection?.role || id !== backend.selection?.preset);
+      const policyChanged = JSON.stringify(backend.policy) !== JSON.stringify(policy);
+      if (selectionChanged || (backend.version === 1 && policyChanged && (policy || explicitDefault))) {
+        await host.server.call("delegation.apply", { ...scope, policy,
+          ...(shared ? {selection, expectedRevision: selection.revision} : {}) });
         await verifyPolicy(scope, policy);
       }
       return { ...current, preset: id };
@@ -252,7 +272,7 @@ function ThreadControls({
       bridge.subscribeTurn(chat.threadKey, async (selection, failure, tried, rejected) => {
         try {
           await pending.current;
-          const current = await reconcileThreadPreset(chat);
+          const current = await reconcileThreadPreset(chat, thread);
           const id = current.preset;
           if (failure && id === "default") throw failure;
           if (failure && rejected) {
@@ -562,16 +582,23 @@ function ComposerControls(chat) {
     let disposed = false;
     let timer;
     function reconcile(attempt) {
-      void reconcileThreadPreset(chat).catch(() => {
+      void reconcileThreadPreset(chat, thread).catch(() => {
         if (!disposed && attempt < 3) timer = setTimeout(() => reconcile(attempt + 1), 500 * (attempt + 1));
       });
     }
     reconcile(0);
+    const refresh = () => {
+      if (!disposed && !document.hidden && !presetSyncs.has("thread:" + chat.threadKey)) reconcile(0);
+    };
+    const interval = setInterval(refresh, 5000);
+    window.addEventListener("focus", refresh);
     return () => {
       disposed = true;
       clearTimeout(timer);
+      clearInterval(interval);
+      window.removeEventListener("focus", refresh);
     };
-  }, [active, chat.threadKey, saved.preset, saved.presetExplicit, configs]);
+  }, [active, chat.threadKey, saved.role, saved.preset, saved.presetExplicit, configs, shell?.interactionMode, shell?.title]);
   const role = selectedRole(saved, thread);
 
   React.useEffect(() => {

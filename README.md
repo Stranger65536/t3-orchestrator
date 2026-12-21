@@ -4,11 +4,28 @@ A T3 Code Extensions (T3EX) plugin for selecting a role and model preset per thr
 
 ## Install
 
-In stock T3EX, open **Settings → Extensions → Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.15.0.zip`. Approve UI, T3 internals and background access. The ZIP includes the extension background module and the in-place patch for recognized T3EX 0.1.17 backends on Windows x64, Linux x64 or arm64, and macOS. The archive must match a supported fingerprint. If upgrading from 0.8, quit the companion and start stock T3EX first. The composer integration depends on the asset names and command interface in T3 Code 0.1.17.
+In stock T3EX, open **Settings → Extensions → Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.16.0.zip`. Approve UI, T3 internals and background access. The ZIP includes the extension background module and the in-place patch for recognized T3EX 0.1.17 backends on Windows x64, Linux x64 or arm64, and macOS. The archive must match a supported fingerprint. If upgrading from 0.8, quit the companion and start stock T3EX first. The composer integration depends on the asset names and command interface in T3 Code 0.1.17.
+
+## Android
+
+Connect the T3 Android app to the environment running T3EX. Update the hook in **Orchestrator Settings** after installing this release. Open an existing desktop thread once to sync its saved role and custom presets. The server can then answer pickers while the desktop is showing another thread.
+
+Send one command by itself in the thread, without attachments.
+
+| Command | Opens |
+|---|---|
+| `/t3-orchestrator-mode` | All 19 roles, including Orchestrator, Plan, Build and Quick |
+| `/t3-orchestrator-preset` | Default and the current presets from Settings |
+
+The T3 question shows both current selections and marks the active option with ✓. Choose **Cancel** to leave everything unchanged. The commands and their answers use no model turn. If the choices changed while the question was open, cancel and reopen it.
+
+A selection applies to the next ordinary mobile turn. Named presets resolve the role against the live project providers and use the first available configured target. Default keeps the model selected in T3. Switching providers can change the provider session. Desktop picks up changes on focus, before sending and within five seconds while visible. The hook handles commands on desktop too.
+
+A system notice shows the mode and preset when a mobile run is created and again on successful completion. These notices are visible in the shared conversation. The hook leaves prompts, reasoning and assistant text alone. The end notice uses an in-memory snapshot of the last 1,024 mobile runs and can be absent after a server restart. Other slash commands, continuations and steering an active run keep T3's native behavior.
 
 ## Send a message
 
-Select a role and preset next to Attach. A named preset updates the native composer model, effort and variants for that role. **Default** keeps your model. Selecting a different model manually returns the thread to Default. Send normally. T3 applies the model to the session on send. Provider changes can require confirmation. Slash commands, idle compaction and manual continuation bypass the send hook.
+Select a role and preset next to Attach. A named preset updates the native composer model, effort and variants for that role. **Default** keeps your model. Selecting a different model manually returns the thread to Default. Send normally. T3 applies the model to the session on send. Provider changes can require confirmation. Other slash commands, idle compaction and manual continuation bypass the send hook.
 
 Roles select a model group and native plan or default interaction mode. Stock T3EX has no private channel for specialist instructions. The extension leaves messages and attachments untouched. Choosing or reopening a named preset synchronizes its role chains to the local T3EX backend. On reopen, an existing backend policy can recover a missing matching local preset. Selecting Default explicitly clears that policy. T3 delegate_task requires a configured [Role] prefix and replaces requested model options with the preset route. Provider-native subagents are outside T3’s dispatcher.
 
@@ -47,7 +64,7 @@ node tools/build-package.cjs
 npm run release -- "C:\path\to\verified-pre-hook.backup"
 ```
 
-The release command gates ZIP creation on the test suite, stock fingerprint, both legacy resolver upgrades and generated server syntax. The clean build uses pinned T3EX source regions and ASAR helpers in tools/t3ex, without inspecting local installations. To update the pins, verify the source regions and output hash against the target archives. Tag the release commit with an annotated version matching plugin.json.
+The release command gates ZIP creation on the test suite, stock fingerprint, three resolver upgrade paths and both generated server modules. The clean build uses pinned T3EX source regions and ASAR helpers in tools/t3ex, without inspecting local installations. To update the pins, verify the source regions and output hash against the target archives. Tag the release commit with an annotated version matching plugin.json.
 
 Named sends require a verified compatible backend and a matching policy. After upgrading, open Orchestrator Settings to install any required resolver update. Backups created from 0.14.0 onward have a sibling receipt containing the full archive digest. Keep it with the backup. Historical backups without receipts use a comparison of packed entries.
 

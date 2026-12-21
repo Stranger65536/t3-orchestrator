@@ -1,3 +1,4 @@
+const threadOptionIds = new Set(["agent", "role", "cyberAccessProgram"]);
 const modes = {
   builder: { label: "Build", interaction: "default" },
   planner: { label: "Plan", interaction: "plan" },
@@ -320,5 +321,32 @@ function selectionFor(target, previous) {
     instanceId: target.instanceId,
     model: target.model,
     options: [...options].map(([id, value]) => ({ id, value })),
+  };
+}
+
+function providerId(provider) {
+  return provider.instanceId ?? provider.providerInstanceId;
+}
+
+function modelId(model) {
+  return model.id ?? model.slug;
+}
+
+function delegationPolicy(id, configs) {
+  if (id === "default") return null;
+  const preset = configs[id];
+  if (!preset) throw new Error("Choose a valid preset.");
+  return {
+    label: preset.label,
+    roles: Object.fromEntries(
+      Object.entries(roles).map(([id, [lane]]) => [
+        roleLabel(id),
+        (preset.lanes[lane] ?? []).map(({ instanceId, model, options }) => ({
+          providerInstanceId: instanceId,
+          model,
+          options,
+        })),
+      ])
+    ),
   };
 }

@@ -10,7 +10,6 @@ const laneLabels = {
 };
 const effortOptionIds = new Set(["effort", "reasoningEffort", "variant"]);
 
-const threadOptionIds = new Set(["agent", "role", "cyberAccessProgram"]);
 const optionLabels = {
   effort: "Effort",
   reasoningEffort: "Effort",
@@ -149,20 +148,12 @@ function usePresetCatalog() {
   return { environments, environmentId, catalog: [...merged.values()], setEnvironment };
 }
 
-function providerId(provider) {
-  return provider.instanceId ?? provider.providerInstanceId;
-}
-
 function providerLabel(provider) {
   return provider.name ?? provider.displayName ?? providerId(provider);
 }
 
 function supportedModels(provider) {
   return (provider?.models ?? []).filter((model) => modelOptions(model).some(({ id }) => effortOptionIds.has(id)));
-}
-
-function modelId(model) {
-  return model.id ?? model.slug;
 }
 
 function modelLabel(model) {
@@ -651,25 +642,6 @@ function delegationScope(chat) {
   return { environmentId, threadId: chat.threadKey.slice(prefix.length) };
 }
 
-function delegationPolicy(id, configs) {
-  if (id === "default") return null;
-  const preset = configs[id];
-  if (!preset) throw new Error("Choose a valid preset.");
-  return {
-    label: preset.label,
-    roles: Object.fromEntries(
-      Object.entries(roles).map(([id, [lane]]) => [
-        roleLabel(id),
-        (preset.lanes[lane] ?? []).map(({ instanceId, model, options }) => ({
-          providerInstanceId: instanceId,
-          model,
-          options,
-        })),
-      ])
-    ),
-  };
-}
-
 function HookInstallProgress({ state }) {
   const steps = [
     ["launch", "Open installer window"],
@@ -894,7 +866,9 @@ function PresetSettings({ ui } = {}) {
       if (draft.id && latest[id] !== draft.before)
         throw new Error("This preset changed. Reopen its editor and try again.");
       const next = validatePreset(draft.label, draft.lanes, latest, id, catalog);
-      await host.storage.set(presetStorageKey, { ...latest, [id]: next });
+      const updated = { ...latest, [id]: next };
+      await host.storage.set(presetStorageKey, updated);
+      await publishMobileCatalog(updated);
       setDraft(null);
       setNotice(`Saved ${next.label}.`);
     } catch (error) {
@@ -923,6 +897,7 @@ function PresetSettings({ ui } = {}) {
       const remaining = { ...fresh };
       delete remaining[id];
       await host.storage.set(presetStorageKey, remaining);
+      await publishMobileCatalog(remaining);
       setNotice(`Removed ${entry.label}.`);
     } catch (error) {
       setNotice(error.message);

@@ -67,3 +67,32 @@ test("a named send rejects old hooks and writes that did not stick",async()=>{
   f.host.server.ignore=true;
   await assert.rejects(f.reconcileThreadPreset(f.chat),/verify/);
 });
+
+test("a mobile selection wins on reopen, then a fresh desktop choice takes effect", async()=>{
+  const {state,chat,host,reconcileThreadPreset,delegationPolicy,presets}=fixture();
+  const key="thread:env:a";
+  state.set(key,{role:"builder", preset:"claude-only", presetExplicit:true});
+  let selection={role:"planner",preset:"codex-only",revision:"new"};
+  let policy=delegationPolicy(selection.preset,presets);
+  const applied=[];
+  host.server.call=async (name, input)=>{
+    if(name==="mobile.catalog") return assert.deepEqual(input,presets);
+    if(name==="delegation.status")return {version:1,compatible:true,mobile:true,selection,policy};
+    assert.equal(input.expectedRevision,selection.revision);
+    applied.push(input.selection);
+    selection=input.selection;
+    policy=input.policy;
+  };
+  await reconcileThreadPreset(chat);
+  assert.equal(state.get(key).role,"planner");
+  assert.equal(state.get(key).preset,"codex-only");
+  assert.equal(applied.length,0);
+  state.set(key,{...state.get(key),role:"quick"});
+  await reconcileThreadPreset(chat);
+  assert.deepEqual(applied,[{role:"quick",preset:"codex-only",revision:"new"}]);
+  selection={role:"quick",preset:"default",revision:"latest"};
+  policy=null;
+  await reconcileThreadPreset(chat);
+  assert.equal(state.get(key).preset,"default");
+  assert.equal(applied.length,1);
+});

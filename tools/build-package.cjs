@@ -4,6 +4,8 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const { readAsar, sha256, checkModuleSyntax } = require("./t3ex/asar.cjs");
 const { upgradeResolver } = require("./resolver.cjs");
+const { runtimeEdits } = require("./mobile-hook.cjs");
+const { mobileHost, surfaceEdit } = require("./mobile-host.cjs");
 const pin = require("./t3ex/inputs.json");
 const project = path.resolve(__dirname, "..");
 const read = file => fs.readFileSync(path.join(project, file), "utf8").replaceAll("\r\n", "\n");
@@ -14,10 +16,22 @@ function makePatch() {
   const to = upgradeResolver(pin.prior[0].delegate);
   assert.equal(sha256(to), "80cd1f74ea7be24a7c6da01e2c37be00503f6f214bc474b9f72524983eb24ff3",
     "Resolver changed. Reverify the output against the stock archive.");
+  const host = mobileHost(pin.managedHost);
+  const upgrade = [{from:pin.managedHost,to:host},surfaceEdit()];
   return {
-    t3Version: pin.t3Version, key: pin.key, before: pin.before, after: pin.after,
-    edits: [{from:pin.stockDelegate,to}, {from:pin.stockHost,to:pin.managedHost}],
-    upgrades: pin.prior.map(({before,delegate}) => ({before,edits:[{from:delegate,to}]})),
+    t3Version: pin.t3Version, key: pin.key, before: pin.before,
+    after: "5b9e03645b3ad6458c1f74e840548bcb8036bdff344b0e3772019ee44a3878f7",
+    edits: [{from:pin.stockDelegate,to}, {from:pin.stockHost,to:host},surfaceEdit()],
+    upgrades: [
+      {before:pin.after, edits:upgrade},
+      ...pin.prior.map(({before,delegate}) => ({before,edits:[{from:delegate,to},...upgrade]})),
+    ],
+    runtime: {
+      key:"apps/server/dist/runtimeLayer-DqZL6Unq.mjs",
+      before:"ead3df61f8e4a7d4298fb746695d51a591b0b826dd50d63a680e5c525bdb1081",
+      after:"d50fb902f3f719a56a99b6f8970f05833197ee4bb33b6a030b12494cfc1f59ce",
+      edits:runtimeEdits(),
+    },
   };
 }
 
@@ -30,7 +44,13 @@ function apply(code, edits) {
 }
 
 function verifyArchive(file, patch) {
-  const stock = readAsar(file).read(patch.key).toString("utf8");
+  const archive = readAsar(file);
+  const runtime = archive.read(patch.runtime.key);
+  assert.equal(sha256(runtime), patch.runtime.before);
+  const output = apply(runtime.toString(), patch.runtime.edits);
+  assert.equal(sha256(output), patch.runtime.after);
+  checkModuleSyntax(Buffer.from(output), patch.runtime.key);
+  const stock = archive.read(patch.key).toString("utf8");
   assert.equal(sha256(stock), patch.before, "Provide a verified pre-hook T3EX archive");
   const expected = apply(stock, patch.edits);
   assert.equal(sha256(expected), patch.after);
@@ -52,7 +72,7 @@ function build(archive) {
     "const HOOK_HELPER = " + JSON.stringify(read("tools/install-hook.ps1")) + ";",
     "const HOOK_LAUNCHER = " + JSON.stringify(read("tools/launch-hook.ps1")) + ";",
     "const HOOK_POSIX = " + JSON.stringify(read("tools/install-hook-posix.cjs")) + ";",
-    read("server.mjs"),
+    read("routing.js"), read("tools/mobile.mjs"), read("server.mjs"),
     "/*\n" + read("tools/t3ex/LICENSE") + "*/",
   ].join("\n");
   checkModuleSyntax(Buffer.from(server), "packaged server.mjs");
