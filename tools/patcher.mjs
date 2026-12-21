@@ -1,10 +1,15 @@
-import fs from "node:fs";
-import { promises as fsp } from "node:fs";
+import nodeFs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { Worker } from "node:worker_threads";
+
+// Electron treats .asar paths as virtual directories in its regular fs module.
+// Use the physical archive for both compatibility checks and the staging worker.
+const fs = process.versions.electron ? createRequire(import.meta.url)("original-fs") : nodeFs;
+const fsp = fs.promises;
 
 async function archiveHash(file) {
   const hash = createHash("sha256");

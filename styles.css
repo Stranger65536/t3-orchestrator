@@ -575,7 +575,16 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 
 .t3o-notice-mount:empty { display:none }
 .t3o-notice-mount {flex:0 0 auto; width:100%; min-width:0}
-.t3o-notice {padding:.35rem .75rem .35rem 1.25rem;color:var(--muted-foreground);font:400 .75rem/1.45 system-ui;overflow-wrap:anywhere}
+.t3o-notice {
+  margin: .55rem .75rem .4rem;
+  padding: .45rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: color-mix(in srgb, var(--foreground) 3%, var(--background));
+  color: var(--muted-foreground);
+  font: 400 .75rem/1.45 system-ui;
+  overflow-wrap: anywhere;
+}
 .t3-orchestrator-table .t3o-fallback {background:color-mix(in srgb,var(--foreground) 2%,transparent)}
 .t3-orchestrator-table .t3o-fallback th {color:var(--muted-foreground);padding-inline-start:1.4rem;white-space:nowrap}
 .t3o-fallback th::before {content:"";display:inline-block;width:.65rem;height:.65rem;border-inline-start:1px solid currentColor;border-block-end:1px solid currentColor;border-end-start-radius:.3rem;margin:0 .45rem .15rem 0;opacity:.65}
@@ -632,7 +641,18 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 .t3o-delegation-settings p { margin: 0; color: var(--muted-foreground); }
 .t3o-setup-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; }
 .t3o-setup-actions > button { margin-inline-start:auto; }
-.t3o-setup-status { display:inline-flex; gap:.4rem; align-items:baseline; color:var(--warning-foreground, #e3bb63); }
+.t3o-setup-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .45rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: .38rem .65rem;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  color: var(--warning-foreground, #e3bb63);
+  overflow-wrap: anywhere;
+}
 .t3o-setup-status[data-state="ready"] { color:var(--success, #59c698); }
 .t3o-setup-status[data-state="error"] { color:var(--destructive, #ed777c); }
 .t3o-setup-dot { flex:none; width:.45rem; height:.45rem; border-radius:50%; background:currentColor; align-self:center; }
