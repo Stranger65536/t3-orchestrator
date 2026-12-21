@@ -1,5 +1,13 @@
 # Project Instructions for AI Agents
 
+## Routing compatibility
+
+Strongly recommend running T3 Orchestrator without Model Advisor. Do not enable both for the same environment. Their routing guidance can conflict with the active preset's model, effort, and delegation choices. See the [setup recommendation](README.md#install).
+
+## Publishing and generated files
+
+Edit the activation source in [tools/server-entry.mjs](tools/server-entry.mjs). Regenerate the repository-root server with `npm run prepare:github` and check the output into the release commit. Follow the [publishing guide](docs/publishing.md) for either install channel.
+
 This file provides instructions and context for AI coding agents working on this project.
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:1105d646 -->

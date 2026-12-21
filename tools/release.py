@@ -18,7 +18,7 @@ def main():
     staged = ROOT / "dist" / "package"
     manifest = json.loads((staged / "plugin.json").read_bytes())
     entries = manifest["entries"]
-    files = ["plugin.json", *entries["web"], *entries["styles"], entries["server"]]
+    files = ["plugin.json", *entries["web"], *entries["styles"], entries["server"], "LICENSE"]
     target = ROOT / "dist" / f't3-orchestrator-{manifest["version"]}.zip'
     pending = target.with_suffix(".zip.pending")
     try:
@@ -27,7 +27,8 @@ def main():
                 entry = zipfile.ZipInfo(name)
                 entry.create_system = 3
                 entry.external_attr = 0o100644 << 16
-                output.writestr(entry, (staged / name).read_bytes())
+                source = ROOT / name if name == "LICENSE" else staged / name
+                output.writestr(entry, source.read_bytes())
         with zipfile.ZipFile(pending) as check:
             if check.namelist() != files or check.testzip() is not None:
                 raise ValueError("Corrupt T3EX archive")

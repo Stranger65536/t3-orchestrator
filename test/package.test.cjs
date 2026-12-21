@@ -24,6 +24,8 @@ test("clean checkout produces identical package bytes and all pinned upgrades", 
   fs.mkdirSync(path.join(dir,"Programs/T3 Code Extensions/resources"),{recursive:true});
   fs.writeFileSync(path.join(dir,"Programs/T3 Code Extensions/resources/server.asar"),"irrelevant");
   assert.deepEqual(build(),first);
+  assert.deepEqual(first.at(-1), fs.readFileSync(path.join(root, manifest.entries.server)),
+    "Run npm run prepare:github and commit the generated server entry.");
   const text = first.at(-1).toString();
   const patch = JSON.parse(text.match(/^const HOOK_PATCH = (.*);$/m)[1]);
   assert.deepEqual(patch,makePatch());
