@@ -1,0 +1,271 @@
+import fs from "node:fs";
+import { promises as fsp } from "node:fs";
+import path from "node:path";
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import { Worker } from "node:worker_threads";
+
+async function archiveHash(file) {
+  const hash = createHash("sha256");
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+async function readJson(file) {
+  try {
+    return JSON.parse(await fsp.readFile(file, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function writeJson(file, value) {
+  const next = file + "." + randomUUID();
+  try {
+    await fsp.writeFile(next, JSON.stringify(value), { flag: "wx", mode: 0o600 });
+    await fsp.rename(next, file);
+  } finally {
+    await fsp.rm(next, { force: true });
+  }
+}
+
+// Read only the targeted ASAR entry for each Settings compatibility check.
+async function readHookTarget(file, key) {
+  const fd = await fsp.open(file, "r");
+  try {
+    const stat = await fd.stat();
+    const prefix = Buffer.alloc(16);
+    if ((await fd.read(prefix, 0, 16, 0)).bytesRead !== 16 || prefix.readUInt32LE(0) !== 4)
+      throw new Error("Invalid T3EX archive.");
+    const headerSize = prefix.readUInt32LE(4);
+    const jsonSize = prefix.readUInt32LE(12);
+    if (
+      jsonSize > 16 * 1024 * 1024 ||
+      headerSize !== 8 + Math.ceil(jsonSize / 4) * 4 ||
+      prefix.readUInt32LE(8) !== headerSize - 4 ||
+      8 + headerSize > stat.size
+    )
+      throw new Error("Invalid T3EX archive header.");
+    const bytes = Buffer.alloc(jsonSize);
+    if ((await fd.read(bytes, 0, jsonSize, 16)).bytesRead !== jsonSize)
+      throw new Error("Incomplete T3EX archive header.");
+    let entry = JSON.parse(bytes);
+    for (const segment of key.split("/")) entry = entry?.files?.[segment];
+    const offset = Number(entry?.offset);
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      !Number.isSafeInteger(entry?.size) ||
+      entry.size < 0 ||
+      entry.size > 16 * 1024 * 1024 ||
+      8 + headerSize + offset + entry.size > stat.size ||
+      entry.unpacked
+    ) {
+      throw new Error("The installed T3EX backend does not match the supported layout.");
+    }
+    const body = Buffer.alloc(entry.size);
+    if ((await fd.read(body, 0, body.length, 8 + headerSize + offset)).bytesRead !== body.length)
+      throw new Error("Incomplete T3EX backend.");
+    return body;
+  } finally {
+    await fd.close();
+  }
+}
+
+export async function stageHookArchive({ archive, stage, patch }) {
+  const originalHash = await archiveHash(archive);
+  const asar = readAsar(archive);
+  const original = asar.read(patch.key);
+  if (sha256(original) !== patch.before) throw new Error("This T3EX backend build is not supported by the patcher.");
+  let code = original.toString("utf8");
+  for (const edit of patch.edits) {
+    const at = code.indexOf(edit.from);
+    if (at < 0 || code.indexOf(edit.from, at + edit.from.length) >= 0)
+      throw new Error("A patch anchor did not match the installed backend.");
+    code = code.slice(0, at) + edit.to + code.slice(at + edit.from.length);
+  }
+  const patched = Buffer.from(code);
+  if (sha256(patched) !== patch.after) throw new Error("The replacement backend failed verification.");
+  // Reserve a unique sibling of the archive on the same volume for atomic replacement.
+  fs.closeSync(fs.openSync(stage, "wx", 0o600));
+  try {
+    writeAsar(asar, new Map([[patch.key, patched]]), stage);
+    if (
+      sha256(await readHookTarget(stage, patch.key)) !== patch.after ||
+      (await archiveHash(archive)) !== originalHash
+    ) {
+      throw new Error("The installed archive changed while preparing the hook.");
+    }
+    return { originalHash, stagedHash: await archiveHash(stage) };
+  } catch (error) {
+    await fsp.rm(stage, { force: true });
+    throw error;
+  }
+}
+
+function prepareInWorker(input) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(
+      `
+      const { parentPort, workerData } = require("node:worker_threads");
+      import(workerData.module).then(m => m.stageHookArchive(workerData.input)).then(
+        result => parentPort.postMessage({result}), error => parentPort.postMessage({error:error.message}));
+    `,
+      { eval: true, workerData: { module: import.meta.url, input } }
+    );
+    worker.once("message", ({ result, error }) => (error ? reject(new Error(error)) : resolve(result)));
+    worker.once("error", reject);
+    worker.once("exit", (code) => reject(new Error("Archive staging stopped with exit code " + code + ".")));
+  });
+}
+
+function hookPatcher(t3x, patch, helperScript) {
+  const planPath = path.join(t3x.dataDir, "hook-install.json");
+  const statusPath = path.join(t3x.dataDir, "hook-install-status.json");
+  let active;
+  let finishing;
+  async function localEnvironment(scope) {
+    const parent = path.resolve(t3x.dataDir, "../../..");
+    const local = (await fsp.readFile(path.join(parent, "environment-id"), "utf8")).trim();
+    if (scope?.environmentId !== local) throw new Error("Open a local T3EX thread to install the hook.");
+  }
+
+  async function identifyInstall() {
+    if (process.platform !== "win32" || process.arch !== "x64" || !process.env.LOCALAPPDATA) {
+      throw new Error("In-place hook installation is available for Windows x64 T3EX 0.1.17.");
+    }
+    const root = path.join(process.env.LOCALAPPDATA, "Programs", "T3 Code Extensions");
+    const archive = path.join(root, "resources", "server.asar");
+    const app = path.join(root, "T3 Code Extensions.exe");
+    const marker = await readJson(path.join(root, "t3-extensions.json"));
+    if (
+      marker?.id !== "local.t3-extensions.app" ||
+      marker.t3Version !== patch.t3Version ||
+      !(await fsp.stat(app)).isFile() ||
+      (await fsp.lstat(archive)).isSymbolicLink() ||
+      (await fsp.realpath(path.dirname(archive))).toLowerCase() !== path.dirname(archive).toLowerCase()
+    ) {
+      throw new Error("The installed T3EX build is outside the supported patch target.");
+    }
+    return { archive, app, digest: sha256(await readHookTarget(archive, patch.key)) };
+  }
+
+  async function resume() {
+    if (t3x.delegation?.version !== 1) return;
+    finishing ??= (async () => {
+      const [job, previous] = await Promise.all([readJson(planPath), readJson(statusPath)]);
+      if (previous?.state !== "installed" || !job) return;
+      try {
+        await t3x.delegation.update({ ...job.scope, policy: job.policy });
+        await writeJson(statusPath, { state: "ready", message: "Hook installed and preset applied." });
+      } catch (error) {
+        await writeJson(statusPath, { state: "error", canSync: true, message: error.message });
+      }
+    })().finally(() => {
+      finishing = null;
+    });
+    return finishing;
+  }
+
+  async function status(scope) {
+    await localEnvironment(scope);
+    await resume();
+    const [job, previous] = await Promise.all([readJson(planPath), readJson(statusPath)]);
+    if (previous?.state === "scheduled" && !active && Date.now() - job?.startedAt > 90000) {
+      const interrupted = {
+        state: "error",
+        message: "The installer stopped before reporting a result. Check the setup and retry.",
+      };
+      await writeJson(statusPath, interrupted);
+      return interrupted;
+    }
+    if (previous?.state === "scheduled" || active)
+      return { state: "scheduled", message: "Installing the hook and restarting T3EX…" };
+    if (t3x.delegation?.version === 1) {
+      if (previous?.state === "error" && previous.canSync) return previous;
+      return { state: "ready", message: "Backend hook is available." };
+    }
+    const info = await identifyInstall();
+    if (info.digest === patch.after)
+      return {
+        state: "error",
+        message: "The hook is on disk but the backend did not load it. Restart T3EX and check again.",
+      };
+    if (info.digest !== patch.before)
+      return { state: "unsupported", message: "This T3EX build is not supported by the in-place patcher." };
+    if (previous?.state === "installed")
+      return { state: "error", message: "The restarted backend did not load the installed hook." };
+    return previous?.state === "error"
+      ? { ...previous, canInstall: true }
+      : { state: "installable", canInstall: true, message: "Patch required." };
+  }
+
+  async function install({ scope, policy }) {
+    if (active) throw new Error("An installation is already running.");
+    const previous = await status(scope);
+    if (!previous.canInstall || active) throw new Error(previous.message);
+    const run = (async () => {
+      const info = await identifyInstall();
+      if (info.digest !== patch.before) throw new Error("The backend changed after the check. Check setup again.");
+      const suffix = ".t3-orchestrator-" + randomUUID();
+      const stage = info.archive + suffix + ".pending";
+      const backup = info.archive + suffix + ".backup";
+      const helper = path.join(t3x.dataDir, "install-hook.ps1");
+      try {
+        await fsp.mkdir(t3x.dataDir, { recursive: true });
+        const { originalHash, stagedHash } = await prepareInWorker({ archive: info.archive, stage, patch });
+        await fsp.writeFile(helper, helperScript, "utf8");
+        await writeJson(planPath, {
+          ...info,
+          stage,
+          backup,
+          originalHash,
+          stagedHash,
+          status: statusPath,
+          backendPid: process.pid,
+          startedAt: Date.now(),
+          scope,
+          policy,
+        });
+        await writeJson(statusPath, { state: "scheduled", message: "Restarting T3EX to load the patch." });
+        const powerShell = path.join(
+          process.env.SystemRoot,
+          "System32",
+          "WindowsPowerShell",
+          "v1.0",
+          "powershell.exe"
+        );
+        const child = spawn(
+          powerShell,
+          ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", helper, planPath],
+          { detached: true, stdio: "ignore", windowsHide: true }
+        );
+        await new Promise((resolve, reject) => {
+          child.once("spawn", resolve);
+          child.once("error", reject);
+        });
+        child.unref();
+      } catch (error) {
+        await fsp.rm(stage, { force: true });
+        await writeJson(statusPath, { state: "error", message: error.message });
+        throw error;
+      }
+    })();
+    active = run;
+    try {
+      await run;
+    } finally {
+      active = null;
+    }
+    return { state: "scheduled", message: "Restarting T3EX to load the patch." };
+  }
+
+  async function applied() {
+    const previous = await readJson(statusPath);
+    if (previous?.canSync) await writeJson(statusPath, { state: "ready", message: "Preset applied." });
+  }
+
+  return { status, install, resume, applied };
+}

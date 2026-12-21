@@ -668,46 +668,107 @@ function delegationPolicy(id, configs) {
 }
 
 function DelegationSettings() {
-  const [result, setResult] = React.useState("Check the open thread to verify its backend preset.");
-  const [busy, setBusy] = React.useState(false);
-  async function check(repair) {
-    setBusy(true);
+  const [state, setState] = React.useState({ kind: "checking", message: "Checking backend…" });
+  const chat = host.chat.last();
+  const threadKey = chat?.threadKey;
+  const saved = host.storage.use("thread:" + (threadKey ?? ""), {});
+  const configs = host.storage.use(presetStorageKey, presets);
+
+  function request() {
+    return {
+      scope: delegationScope(chat),
+      policy: delegationPolicy(Object.hasOwn(configs, saved.preset) ? saved.preset : "default", configs),
+    };
+  }
+
+  async function inspect({ scope, policy }) {
+    const status = await host.server.call("delegation.status", scope);
+    if (status.remote)
+      return { kind: "pending", message: "Open a local thread to configure this T3EX installation." };
+    const patch = await host.server.call("delegation.patchStatus", scope);
+    if (patch.state === "scheduled") return { kind: "installing", message: patch.message };
+    if (patch.state === "error")
+      return {
+        kind: "error",
+        message: patch.message,
+        action: patch.canInstall ? "install" : patch.canSync ? "sync" : undefined,
+      };
+    if (status.version === 1) {
+      const verified = await host.server.call("delegation.status", scope);
+      return JSON.stringify(verified.policy) === JSON.stringify(policy)
+        ? {
+            kind: "ready",
+            message: policy ? policy.label + " is enforced for T3 delegated tasks." : "Default routing is active.",
+          }
+        : { kind: "pending", message: "Backend preset needs syncing.", action: "sync" };
+    }
+    return { kind: "pending", message: patch.message, action: patch.canInstall ? "install" : undefined };
+  }
+
+  const installing = state.kind === "installing";
+  React.useLayoutEffect(() => {
+    let alive = true;
+    let timer;
+    async function check() {
+      try {
+        const next = await inspect(request());
+        if (!alive) return;
+        setState(next);
+        if (next.kind === "installing") timer = setTimeout(check, 1000);
+      } catch (error) {
+        if (alive) setState({ kind: installing ? "error" : "pending", message: error.message });
+      }
+    }
+    if (!installing) setState({ kind: "checking", message: "Checking backend…" });
+    void check();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [threadKey, saved.preset, configs, installing]);
+
+  async function fix() {
+    const action = state.action;
+    if (!action) return;
+    setState({ kind: "checking", message: action === "install" ? "Preparing verified patch…" : "Applying preset…" });
     try {
-      const chat = host.chat.last();
-      const scope = delegationScope(chat);
-      const configs = host.storage.get(presetStorageKey, presets);
-      const saved = host.storage.get("thread:" + chat.threadKey, {});
-      const policy = delegationPolicy(Object.hasOwn(configs, saved.preset) ? saved.preset : "default", configs);
-      if (repair) await host.server.call("delegation.apply", { ...scope, policy });
-      const status = await host.server.call("delegation.status", scope);
-      if (status.remote) {
-        setResult("The backend hook is unavailable for this remote thread.");
-      } else if (status.version !== 1) {
-        setResult("Update T3EX to enable delegated-task preset enforcement.");
-      } else if (JSON.stringify(status.policy) !== JSON.stringify(policy)) {
-        setResult("The backend preset differs from this thread. Apply the thread preset to repair it.");
+      const { scope, policy } = request();
+      if (action === "install") {
+        const next = await host.server.call("delegation.installHook", { scope, policy });
+        setState({ kind: "installing", message: next.message });
       } else {
-        setResult(
-          policy ? "T3 delegated tasks use " + policy.label + "." : "Default routing is active for this thread."
+        await host.server.call("delegation.apply", { ...scope, policy });
+        const next = await inspect({ scope, policy });
+        setState(
+          next.kind === "ready"
+            ? next
+            : { ...next, kind: "error", message: "Preset verification failed. " + next.message }
         );
       }
     } catch (error) {
-      setResult(error.message);
-    } finally {
-      setBusy(false);
+      setState({ kind: "error", message: error.message, action });
     }
   }
+
   return h(
     "div",
     { className: "t3o-effort-preferences t3o-delegation-settings" },
     h("strong", null, "Subagent preset enforcement"),
-    h("p", { role: "status" }, result),
     h("p", null, "Applies to T3 delegated tasks. Provider-native subagents use their provider’s configuration."),
     h(
       "div",
-      { className: "t3-orchestrator-settings-actions" },
-      h("button", { type: "button", disabled: busy, onClick: () => check(false) }, "Check setup"),
-      h("button", { type: "button", disabled: busy, onClick: () => check(true) }, "Fix routing")
+      { className: "t3o-setup-actions" },
+      h(
+        "span",
+        { className: "t3o-setup-status", "data-state": state.kind, role: "status" },
+        h("span", { className: "t3o-setup-dot", "aria-hidden": true }),
+        state.message
+      ),
+      h(
+        "button",
+        { type: "button", disabled: !state.action, onClick: fix },
+        state.action === "install" ? "Install hook and restart" : "Fix routing"
+      )
     )
   );
 }

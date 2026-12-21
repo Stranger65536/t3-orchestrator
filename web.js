@@ -9,7 +9,14 @@ function loadBridge() {
   return bridgePromise;
 }
 
-function ThreadControls({ chat, bridge, thread = {}, noticeMount, catalog = chat.providers ?? emptyProviders }) {
+function ThreadControls({
+  chat,
+  bridge,
+  thread = {},
+  noticeMount,
+  needsHook = false,
+  catalog = chat.providers ?? emptyProviders,
+}) {
   const key = "thread:" + chat.threadKey;
   const saved = host.storage.use(key, {});
   const all = host.storage.use(presetStorageKey, presets);
@@ -207,9 +214,23 @@ function ThreadControls({ chat, bridge, thread = {}, noticeMount, catalog = chat
     { className: "t3-orchestrator-controls" },
     trigger("role", "Orchestrator role", roleLabel(role), roleChoices),
     trigger("preset", "Orchestrator preset", all[preset]?.label ?? "Default", presetChoices),
-    status &&
+    (status || needsHook) &&
       noticeMount &&
-      bridge.createPortal(h("div", { className: "t3o-notice", role: "status" }, status), noticeMount)
+      bridge.createPortal(
+        h(
+          "div",
+          { className: "t3o-notice", role: "status" },
+          status && h("span", null, status),
+          needsHook &&
+            h(
+              "span",
+              { className: "t3o-hook-warning" },
+              "Preset enforcement needs the T3EX hook. ",
+              h("button", { type: "button", onClick: () => host.openSettings() }, "Open Orchestrator Settings")
+            )
+        ),
+        noticeMount
+      )
   );
 }
 
@@ -378,8 +399,28 @@ function ComposerControls(chat) {
   const [error, setError] = React.useState(null);
   const [mount, setMount] = React.useState(null);
   const [noticeMount, setNoticeMount] = React.useState(null);
+  const [needsHook, setNeedsHook] = React.useState(false);
   const [titleMount, setTitleMount] = React.useState(null);
   const active = !chat.embedded && Boolean(chat.threadKey && chat.environmentId);
+  React.useEffect(() => {
+    let alive = true;
+    setNeedsHook(false);
+    if (!active) return;
+    Promise.resolve()
+      .then(() => host.server.call("delegation.status", delegationScope(chat)))
+      .then(
+        (status) => {
+          if (alive) setNeedsHook(!status.remote && status.version !== 1);
+        },
+        () => {
+          if (alive) setNeedsHook(true);
+        }
+      );
+    return () => {
+      alive = false;
+    };
+  }, [active, chat.threadKey]);
+
   const ref = React.useMemo(
     () => (active && bridge ? bridge.threadRef(chat) : null),
     [active, bridge, chat.threadKey, chat.environmentId]
@@ -475,6 +516,7 @@ function ComposerControls(chat) {
         thread,
         noticeMount,
         catalog,
+        needsHook,
       }),
       mount
     ),
