@@ -3,30 +3,33 @@ const laneLabels = {
   review: "Review", lookup: "Repository lookup", docs: "Documentation", visual: "Visual review",
 };
 const effortOptionIds = new Set(["effort", "reasoningEffort", "variant"]);
-const variantOptionIds = new Set(["serviceTier", "fastMode", "fast", "speed"]);
+const reasoningOptionIds = new Set(["effort", "reasoningEffort"]);
+const threadOptionIds = new Set(["agent", "role", "cyberAccessProgram"]);
 const optionLabels = { effort: "Effort", reasoningEffort: "Effort", variant: "Variant", serviceTier: "Speed", fastMode: "Fast mode", fast: "Fast mode", speed: "Speed" };
+const effortOrder = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra", "ultrathink", "persistent"];
 
 function choiceLabel(value) {
   if (value === "priority") return "Fast";
   if (value === "default") return "Standard";
+  if (value === "xhigh") return "Extra high";
   if (value === true) return "On";
   if (value === false) return "Off";
-  return value;
+  return typeof value === "string" ? value.charAt(0).toUpperCase() + value.slice(1) : value;
 }
 
 function optionChoices(model, descriptor) {
   return optionValues(model, descriptor.id)
     .filter((value) => value !== "auto" && value !== "t3:default" && value !== "")
-    .map((value) => ({
-      value,
-      label: value === "priority" ? "Fast" : descriptor.options?.find(({ id }) => id === value)?.label ?? choiceLabel(value),
-    }));
+    .map((value) => {
+      const label = descriptor.options?.find(({ id }) => id === value)?.label;
+      return { value, label: label && label !== value ? label : choiceLabel(value) };
+    });
 }
 
 function modelOptions(model) {
   if (!model) return [];
   return (model.capabilities?.optionDescriptors ?? model.options ?? [])
-    .filter((option) => effortOptionIds.has(option.id) || variantOptionIds.has(option.id))
+    .filter((option) => !threadOptionIds.has(option.id))
     .map((option) => ({ ...option, choices: optionChoices(model, option) }))
     .filter((option) => option.choices.length > 0);
 }
@@ -91,70 +94,133 @@ function supportedModels(provider) {
   return (provider?.models ?? []).filter((model) => modelOptions(model).some(({ id }) => effortOptionIds.has(id)));
 }
 
-function choiceSelect(label, value, choices, change) {
-  const encode = (choice) => JSON.stringify(choice);
-  return h("select", { "aria-label": label, value: encode(value), disabled: !change,
-    onChange: (event) => change(JSON.parse(event.target.value)) },
-  !choices.some((option) => option.value === value) && h("option", { value: encode(value), disabled: true }, value == null ? "Choose…" : `${value} (unavailable)`),
-  choices.map((option) => h("option", { key: encode(option.value), value: encode(option.value) }, option.label)));
+function modelId(model) {
+  return model.id ?? model.slug;
+}
+
+function modelLabel(model) {
+  return model.name ?? model.label ?? modelId(model);
+}
+
+function choiceButtons(label, choices, value, onSelect, className) {
+  return h("div", { className, role: "group", "aria-label": label },
+    choices.map((choice) => h("button", {
+      type: "button", key: String(choice.value), "aria-pressed": choice.value === value,
+      onClick: () => onSelect(choice.value),
+    }, choice.label)));
+}
+
+function TargetPicker({ target, providers, change, close, pointerMotion }) {
+  const [filter, setFilter] = React.useState("");
+  const [providerFilter, setProviderFilter] = React.useState(target.instanceId);
+  const models = providers
+    .filter((provider) => !providerFilter || providerId(provider) === providerFilter)
+    .flatMap((provider) => supportedModels(provider).map((model) => ({ provider, model })))
+    .filter(({ provider, model }) => `${modelLabel(model)} ${modelId(model)} ${providerLabel(provider)}`
+      .toLowerCase().includes(filter.trim().toLowerCase()));
+  const currentProvider = providers.find((provider) => providerId(provider) === target.instanceId);
+  const currentModel = supportedModels(currentProvider).find((model) => modelId(model) === target.model);
+  const choices = modelOptions(currentModel);
+  const shown = currentModel ? { ...defaultTarget(target.instanceId, currentModel).options, ...target.options } : target.options;
+  const group = (option, className) => {
+    const ranked = reasoningOptionIds.has(option.id) && option.choices.every(({ value }) => effortOrder.includes(value));
+    const items = ranked ? [...option.choices].sort((a, b) => effortOrder.indexOf(b.value) - effortOrder.indexOf(a.value)) : option.choices;
+    const name = option.label ?? optionLabels[option.id] ?? option.id;
+    return h("div", { className: "t3-orchestrator-option-group", key: option.id },
+      h("span", null, name),
+      choiceButtons(name, items, shown[option.id],
+        (value) => change({ ...target, options: { ...shown, [option.id]: value } }), className));
+  };
+  const reasoning = choices.filter((option) => reasoningOptionIds.has(option.id));
+  const variants = choices.filter((option) => !reasoningOptionIds.has(option.id));
+  return h("div", { className: "t3-orchestrator-picker", "aria-label": "Choose model and variants", "data-pointer-motion": pointerMotion,
+    onKeyDown: (event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } } },
+    h("div", { className: "t3-orchestrator-picker-main" },
+      choiceButtons("Model providers", [{ value: "", label: "All providers" }, ...providers.map((provider) => ({
+        value: providerId(provider), label: providerLabel(provider),
+      }))], providerFilter, setProviderFilter, "t3-orchestrator-picker-rail"),
+      h("div", { className: "t3-orchestrator-picker-models" },
+        h("input", { type: "search", placeholder: "Search models…", "aria-label": "Search models", autoFocus: true,
+          value: filter, onChange: (event) => setFilter(event.target.value) }),
+        h("div", { className: "t3-orchestrator-picker-results" },
+          models.length ? models.map(({ provider, model }) => {
+            const selected = providerId(provider) === target.instanceId && modelId(model) === target.model;
+            return h("button", {
+              type: "button", key: `${providerId(provider)}:${modelId(model)}`, "aria-pressed": selected,
+              onClick: () => { if (!selected) change(defaultTarget(providerId(provider), model)); },
+            }, h("span", null, modelLabel(model)), h("small", null, providerLabel(provider)), selected && h("span", { "aria-hidden": true }, "✓"));
+          }) : h("p", { role: "status" }, "No matching models."))),
+      reasoning.length > 0 && h("div", { className: "t3-orchestrator-picker-reasoning" },
+        h("div", { className: "t3-orchestrator-picker-heading" }, "Reasoning", h("small", null, modelLabel(currentModel))),
+        reasoning.map((option) => group(option, "t3-orchestrator-reasoning-choices")))),
+    h("div", { className: "t3-orchestrator-picker-footer" },
+      variants.map((option) => group(option, "t3-orchestrator-segments")),
+      h("button", { type: "button", onClick: close }, "Done")));
 }
 
 function PresetTable({ lanes, catalog, edit }) {
+  const [picker, setPicker] = React.useState(null);
+  const pickerTrigger = React.useRef(null);
+  const pickerMotion = React.useRef(false);
   const providers = catalog.filter((provider) => provider.enabled !== false && supportedModels(provider).length);
-  const providerChoices = providers.map((provider) => ({ value: providerId(provider), label: providerLabel(provider) }));
   const newTarget = providers.length ? defaultTarget(providerId(providers[0]), supportedModels(providers[0])[0]) : null;
+  const columnCount = edit ? 6 : 5;
   return h("div", { className: "t3-orchestrator-table-scroll", role: "region", "aria-label": "Preset model assignments", tabIndex: 0 },
     h("table", { className: "t3-orchestrator-table" },
       h("thead", null, h("tr", null,
-        ["Role group", "Provider", "Model", "Effort", "Options", ...(edit ? ["Order"] : [])]
+        ["Role group", "Provider", "Model", "Effort", "Variants", ...(edit ? ["Order"] : [])]
           .map((label) => h("th", { key: label, scope: "col" }, label)))),
       Object.entries(laneLabels).map(([lane, name]) => {
         const targets = lanes[lane] ?? [];
         const changeTargets = (next) => edit(lane, next);
-        const rows = targets.map((target, index) => {
+        const rows = targets.flatMap((target, index) => {
           const provider = providers.find((item) => providerId(item) === target.instanceId);
           const models = supportedModels(provider);
           const model = models.find((item) => (item.id ?? item.slug) === target.model);
           const label = `${name}, target ${index + 1}`;
+          const key = `${lane}:${index}`;
+          const isOpen = picker === key;
+          const close = () => {
+            setPicker(null);
+            pickerTrigger.current?.focus();
+          };
           const changeTarget = (value) => changeTargets(targets.map((item, at) => at === index ? value : item));
           const move = (direction) => {
+            setPicker(null);
             const next = [...targets];
             [next[index], next[index + direction]] = [next[index + direction], next[index]];
             changeTargets(next);
           };
-          const shownOptions = edit && model
-            ? { ...defaultTarget(target.instanceId, model).options, ...target.options } : target.options;
+          const shownOptions = target.options;
           const controls = (test) => Object.entries(shownOptions).filter(([id]) => test(id))
             .map(([id, value]) => {
               const descriptor = modelOptions(model).find((item) => item.id === id);
-              const name = descriptor?.label ?? optionLabels[id] ?? id;
-              return edit ? h("label", { key: id }, !effortOptionIds.has(id) && name,
-                choiceSelect(`${label}: ${name}`, value, descriptor?.choices ?? [],
-                  descriptor && ((next) => changeTarget({ ...target, options: { ...shownOptions, [id]: next } }))))
-                : h("span", { key: id }, descriptor?.choices.find((item) => item.value === value)?.label ?? choiceLabel(value));
+              return h("span", { key: id, title: descriptor?.label ?? optionLabels[id] ?? id },
+                descriptor?.choices.find((item) => item.value === value)?.label ?? choiceLabel(value));
             });
-          return h("tr", { key: index },
+          return [h("tr", { key },
             h("th", { scope: "row" }, index === 0 ? name : `Fallback ${index}`),
+            h("td", null, provider ? providerLabel(provider) : target.instanceId),
             h("td", null, edit
-              ? choiceSelect(`${label}: provider`, target.instanceId, providerChoices, (id) => {
-                const next = providers.find((item) => providerId(item) === id);
-                changeTarget(defaultTarget(id, supportedModels(next)[0]));
-              }) : provider ? providerLabel(provider) : target.instanceId),
-            h("td", null, edit
-              ? choiceSelect(`${label}: model`, target.model, models.map((item) => ({
-                value: item.id ?? item.slug, label: item.name ?? item.label ?? item.id ?? item.slug,
-              })), (id) => changeTarget(defaultTarget(target.instanceId, models.find((item) => (item.id ?? item.slug) === id))))
+              ? h("button", { type: "button", "aria-expanded": isOpen, "aria-label": `Choose model for ${label}`,
+                className: "t3-orchestrator-model-trigger", onClick: (event) => {
+                  pickerTrigger.current = event.currentTarget;
+                  pickerMotion.current = event.detail > 0;
+                  setPicker(isOpen ? null : key);
+                } }, model ? modelLabel(model) : target.model, h("span", { "aria-hidden": true }, "⌄"))
               : model?.name ?? model?.label ?? target.model),
-            h("td", null, controls((id) => effortOptionIds.has(id))),
-            h("td", null, controls((id) => !effortOptionIds.has(id))),
+            h("td", null, controls((id) => reasoningOptionIds.has(id))),
+            h("td", null, controls((id) => !reasoningOptionIds.has(id))),
             edit && h("td", { className: "t3-orchestrator-row-actions" },
               index === 0 && h("button", { type: "button", disabled: !newTarget, title: "Add fallback",
                 "aria-label": `Add ${name} fallback`, onClick: () => changeTargets([...targets, newTarget]) }, "+"),
               h("button", { type: "button", disabled: index === 0, title: "Move up", "aria-label": `Move ${label} up`, onClick: () => move(-1) }, "↑"),
               h("button", { type: "button", disabled: index === targets.length - 1, title: "Move down", "aria-label": `Move ${label} down`, onClick: () => move(1) }, "↓"),
               h("button", { type: "button", "aria-label": `Remove ${label}`,
-                title: "Remove target", onClick: () => changeTargets(targets.filter((_, at) => at !== index)) }, "×")),
-          );
+                title: "Remove target", onClick: () => { setPicker(null); changeTargets(targets.filter((_, at) => at !== index)); } }, "×")),
+          ), edit && isOpen && h("tr", { key: `${key}:picker` },
+            h("td", { colSpan: columnCount, className: "t3-orchestrator-picker-cell" },
+              h(TargetPicker, { target, providers, change: changeTarget, close, pointerMotion: pickerMotion.current })))];
         });
         return h("tbody", { key: lane }, rows,
           targets.length === 0 && h("tr", null,
@@ -173,15 +239,12 @@ function PresetTable({ lanes, catalog, edit }) {
 function PresetSettings() {
   const all = host.storage.use(presetStorageKey, presets);
   const { map, environmentId, catalog, setEnvironment } = usePresetCatalog();
-  const [selection, setSelection] = React.useState(() => Object.keys(all)[0] ?? "");
   const [draft, setDraft] = React.useState(null);
   const [notice, setNotice] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const entry = Object.hasOwn(all, selection) ? all[selection] : null;
-
-  function edit(copy = false) {
-    const base = entry ?? presets["claude-only"];
-    setDraft({ id: copy ? "" : selection, before: base, label: copy ? "" : base.label, lanes: structuredClone(base.lanes) });
+  function edit(id, entry) {
+    const base = entry ?? Object.values(all)[0] ?? presets["claude-only"];
+    setDraft({ id, before: base, label: id ? base.label : "", lanes: structuredClone(base.lanes) });
     setNotice("");
   }
 
@@ -195,7 +258,6 @@ function PresetSettings() {
       if (draft.id && latest[id] !== draft.before) throw new Error("This preset changed. Reopen its editor and try again.");
       const next = validatePreset(draft.label, draft.lanes, latest, id, catalog);
       await host.storage.set(presetStorageKey, { ...latest, [id]: next });
-      setSelection(id);
       setDraft(null);
       setNotice(`Saved ${next.label}.`);
     } catch (error) {
@@ -205,18 +267,16 @@ function PresetSettings() {
     }
   }
 
-  async function remove() {
-    if (!entry) return;
+  async function remove(id, entry) {
     setBusy(true);
     setNotice("");
     try {
       if (!await host.confirm(`Remove “${entry.label}”?\nThreads using this preset will need a new selection.`, { variant: "destructive" })) return;
       const latest = host.storage.get(presetStorageKey, presets);
-      if (latest[selection] !== entry) throw new Error("This preset changed. Select it again before removing.");
+      if (latest[id] !== entry) throw new Error("This preset changed. Reopen it before removing.");
       const remaining = { ...latest };
-      delete remaining[selection];
+      delete remaining[id];
       await host.storage.set(presetStorageKey, remaining);
-      setSelection(Object.keys(remaining)[0] ?? "");
       setNotice(`Removed ${entry.label}.`);
     } catch (error) {
       setNotice(error.message);
@@ -226,20 +286,9 @@ function PresetSettings() {
   }
 
   const button = (label, action, disabled = false) => h("button", { type: "button", onClick: action, disabled: busy || disabled }, label);
-  return h("section", { className: "t3-orchestrator-settings", "aria-label": "Manage orchestration presets" },
-    h("div", { className: "t3-orchestrator-settings-actions" },
-      choiceSelect("Preset to preview", entry ? selection : "", Object.entries(all).map(([id, preset]) => ({ value: id, label: preset.label })),
-        !draft && !busy ? (id) => { setSelection(id); setNotice(""); } : null),
-      map?.size > 1 && choiceSelect("Provider environment", environmentId, [...map.keys()].map((id, index) => ({
-        value: id, label: id === host.chat.last()?.environmentId ? "Current environment" : `Environment ${index + 1}`,
-      })), busy ? null : setEnvironment),
-      !draft && button("Add preset", () => edit(true)),
-      !draft && button("Edit preset", () => edit(), !entry),
-      !draft && button("Remove preset", remove, !entry)),
-    draft
-      ? h("form", { onSubmit: save },
+  const editor = () => h("form", { onSubmit: save },
         h("label", null, "Preset name", h("input", {
-          value: draft.label, required: true, maxLength: 60, disabled: busy,
+          value: draft.label, required: true, maxLength: 60, disabled: busy, autoFocus: true,
           onChange: (event) => setDraft({ ...draft, label: event.target.value }),
         })),
         !catalog.length && h("p", { role: "status" }, "The provider catalog is unavailable in this environment."),
@@ -248,8 +297,28 @@ function PresetSettings() {
         } }),
         h("div", { className: "t3-orchestrator-settings-actions" },
           h("button", { type: "submit", disabled: busy || !catalog.length, className: "t3-orchestrator-primary" }, "Save preset"),
-          button("Cancel", () => { setDraft(null); setNotice(""); })))
-      : entry && h(PresetTable, { lanes: entry.lanes, catalog }),
+          button("Cancel", () => { setDraft(null); setNotice(""); })));
+  const disclosure = (id, label, body, open = undefined) => h("details", {
+    className: "t3-orchestrator-disclosure", key: id, open,
+  }, h("summary", { onClick: (event) => {
+    event.currentTarget.parentElement.dataset.pointerMotion = event.detail > 0 ? "true" : "false";
+  } }, h("span", null, label), h("span", { className: "t3-orchestrator-disclosure-chevron", "aria-hidden": true })),
+  h("div", { className: "t3-orchestrator-disclosure-content" }, body));
+  return h("section", { className: "t3-orchestrator-settings", "aria-label": "Manage orchestration presets" },
+    h("div", { className: "t3-orchestrator-settings-actions t3-orchestrator-settings-toolbar" },
+      map?.size > 1 && choiceButtons("Provider environment", [...map.keys()].map((id, index) => ({
+        value: id, label: id === host.chat.last()?.environmentId ? "Current environment" : `Environment ${index + 1}`,
+      })), environmentId, (id) => { if (!busy) setEnvironment(id); }, "t3-orchestrator-segments"),
+      button("Add preset", () => edit(""), Boolean(draft))),
+    draft?.id === "" && disclosure("new", "New preset", editor(), true),
+    Object.entries(all).map(([id, entry]) => disclosure(id, entry.label, draft?.id === id
+      ? editor()
+      : [
+        h(PresetTable, { key: "preview", lanes: entry.lanes, catalog }),
+        h("div", { key: "actions", className: "t3-orchestrator-settings-actions" },
+          button("Edit preset", () => edit(id, entry), Boolean(draft)),
+          button("Remove preset", () => remove(id, entry), Boolean(draft))),
+      ])),
     notice && h("p", { role: "status" }, notice),
   );
 }

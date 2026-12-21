@@ -4,7 +4,7 @@ A T3 Code Extensions (T3EX) plugin for selecting a role and model preset per thr
 
 ## Install
 
-In T3EX, open **Settings → Extensions → Add local extension** and choose this repository. For a ZIP install, select **Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.3.0.zip` in the file picker. Confirm the local source when the install dialog appears. The extension requests read access to T3's provider catalog and thread metadata for model options and role labels.
+In T3EX, open **Settings → Extensions → Add local extension** and choose this repository. For a ZIP install, select **Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.4.0.zip` in the file picker. Confirm the local source when the install dialog appears. The extension requests read access to T3's provider catalog and thread metadata for model options and role labels.
 
 ## Prepare a turn
 
@@ -22,7 +22,7 @@ Use **Prepare turn** for each turn you want to route. It leaves existing attachm
 | DeepSeek 1214 via OpenCode | DeepSeek high | DeepSeek max | DeepSeek max | DeepSeek high | DeepSeek high |
 | Claude + Codex | Sonnet medium → Sol Fast medium | Sonnet medium → Sol Fast high | Opus high → Astra high | Luna Fast low → Haiku low | Luna Fast medium → Haiku medium |
 
-Open **Settings → Extensions → T3 Orchestrator → Settings** to preview, add, edit, or remove presets. **Add preset** starts from the selected preset's model targets. In the table, choose a provider, model, effort and any model-supported options such as Fast. **Add fallback** adds another target to try after the first. Remove every target in a role group to disable it. The composer picks up saved changes across threads. If you remove a selected preset, the thread asks you to select another.
+Open **Settings → Extensions → T3 Orchestrator → Settings** and expand a preset to preview its assignments. Each preset starts collapsed. Choose **Edit preset**, then click a model to open the searchable picker. Reasoning and variants update when you select another model. The **+** button adds a fallback, and the arrows set fallback order. Remove every target in a role group to disable it. Saved changes apply across threads. If you remove a selected preset, the thread asks you to select another.
 
 Catalog validation removes unavailable child targets and blocks preparation when the parent lacks the requested model or an exact option value. If a provider change or catalog update invalidates a pending selection, prepare the draft again.
 
@@ -41,5 +41,7 @@ When using preset routing, set Model Advisor to **Off** for that thread to avoid
 ```powershell
 npm test
 New-Item -ItemType Directory -Force dist | Out-Null
-Compress-Archive -LiteralPath @('plugin.json', 'routing.js', 'composer.js', 'settings.js', 'web.js', 'styles.css') -DestinationPath 'dist/t3-orchestrator-0.3.0.zip' -Force
+Compress-Archive -LiteralPath @('plugin.json', 'routing.js', 'composer.js', 'settings.js', 'web.js', 'styles.css') -DestinationPath 'dist/t3-orchestrator-0.4.0.zip' -Force
 ```
+
+Tag each release commit with an annotated `v<version>` tag matching `plugin.json`.

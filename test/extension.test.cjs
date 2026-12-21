@@ -8,19 +8,21 @@ const root = join(__dirname, "..");
 const read = (file) => readFileSync(join(root, file), "utf8");
 const manifest = JSON.parse(read("plugin.json"));
 const program = manifest.entries.web.map(read).join("\n");
-const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "originalPrompt", "composerBridge", "ThreadControls", "validatePreset", "selectedRole", "defaultTarget", "roleFromTitle", "composerAttachGroup"];
+const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "originalPrompt", "composerBridge", "ThreadControls", "validatePreset", "selectedRole", "defaultTarget", "roleFromTitle", "composerAttachGroup", "TargetPicker"];
 const registrations = [];
 const settings = [];
 let storedPresets;
-const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, composerBridge, ThreadControls, validatePreset, selectedRole, defaultTarget, roleFromTitle, composerAttachGroup } = compileFunction(
+let menuItems;
+const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, composerBridge, ThreadControls, validatePreset, selectedRole, defaultTarget, roleFromTitle, composerAttachGroup, TargetPicker } = compileFunction(
   `${program}\nreturn { ${output.join(", ")} };`,
   ["host"],
 )({
   register: (slot, component) => registrations.push({ slot, component }),
   settings: (component) => settings.push(component),
-  React: { useState: (value) => [value, () => {}], useRef: (value) => ({ current: value }) },
+  React: { useState: (value) => [typeof value === "function" ? value() : value, () => {}], useRef: (value) => ({ current: value }) },
   h: (tag, props, ...children) => ({ tag, props, children }),
   storage: { use: (key, fallback) => key === "presets" && storedPresets ? storedPresets : fallback },
+  contextMenu: async (items) => { menuItems = items; return null; },
 });
 
 function capability(id, values) {
@@ -195,14 +197,17 @@ test("a rejected model selection does not stage the prompt", () => {
   assert.throws(() => composerBridge({}), /supported composer interface/);
 });
 
-test("the composer renders exactly Role and Preset, including saved custom presets", () => {
+test("the composer renders exactly two native menus, including saved custom presets", async () => {
   storedPresets = { custom: { ...presets["claude-only"], label: "My preset" } };
   try {
-    const selects = ThreadControls({ chat: { threadKey: "env:thread" }, bridge: {} })
-      .children.filter((child) => child && child.tag === "select");
-    assert.deepEqual(selects.map((select) => select.props["aria-label"]), ["Orchestrator role", "Orchestrator preset"]);
-    assert.ok(selects[0].children.flat().some((child) => child.props.value === "librarian"));
-    assert.deepEqual(selects[1].children.flat().map((child) => child.props.value), ["", "custom"]);
+    const menus = ThreadControls({ chat: { threadKey: "env:thread" }, bridge: {} })
+      .children.filter((child) => child?.props?.["aria-haspopup"] === "menu");
+    assert.deepEqual(menus.map((menu) => menu.props["aria-label"]), ["Orchestrator role", "Orchestrator preset"]);
+    const event = { currentTarget: { getBoundingClientRect: () => ({ left: 0, bottom: 0 }) } };
+    await menus[0].props.onClick(event);
+    assert.ok(menuItems.some((item) => item.id === "librarian"));
+    await menus[1].props.onClick(event);
+    assert.deepEqual(menuItems.map((item) => item.id), ["custom"]);
     assert.equal(selectedRole({ mode: "build" }), "builder");
     assert.equal(selectedRole({ role: "librarian", mode: "build" }), "librarian");
   } finally {
@@ -257,16 +262,23 @@ test("settings can add, edit, and remove a preset while retaining the built-in p
     if (predicate(tree)) return tree;
     return tree.children.map((child) => find(child, predicate)).find(Boolean);
   }
-  function control(tag, label) {
+  function control(tag, label, presetId) {
     cursor = 0;
     const tree = renderSettings();
-    const node = find(tree, (item) => (item.tag === tag || item.tag?.name === tag) && (!label || item.children.includes(label)));
+    const scope = presetId ? find(tree, (item) => item.tag === "details" && item.props.key === presetId) : tree;
+    const node = find(scope, (item) => (item.tag === tag || item.tag?.name === tag) && (!label || item.children.includes(label)));
     assert.ok(node, label ?? tag);
     return node.props;
   }
   const change = (value) => ({ target: { value } });
   const submit = () => control("form").onSubmit({ preventDefault() {} });
 
+  cursor = 0;
+  const initial = renderSettings();
+  const disclosures = initial.children.filter((child) => child?.tag === "details");
+  assert.equal(disclosures.length, 4);
+  assert.ok(disclosures.every((item) => item.props.open === undefined));
+  assert.equal(find(initial, (item) => item.tag === "select"), undefined);
   control("button", "Add preset").onClick();
   control("input").onChange(change("Docs"));
   await submit();
@@ -274,19 +286,19 @@ test("settings can add, edit, and remove a preset while retaining the built-in p
   assert.ok(id);
   assert.deepEqual(stored[id].lanes, presets["claude-only"].lanes);
 
-  control("button", "Edit preset").onClick();
+  control("button", "Edit preset", id).onClick();
   control("input").onChange(change("Docs revised"));
   const lanes = structuredClone(stored[id].lanes);
   lanes.docs = [lanes.lookup[0]];
-  control("PresetTable").edit("docs", lanes.docs);
+  control("PresetTable", null, id).edit("docs", lanes.docs);
   await submit();
   assert.equal(stored[id].label, "Docs revised");
   assert.equal(stored[id].lanes.docs[0].options.effort, "low");
 
-  await control("button", "Remove preset").onClick();
+  await control("button", "Remove preset", id).onClick();
   assert.ok(stored[id]);
   confirmDelete = true;
-  await control("button", "Remove preset").onClick();
+  await control("button", "Remove preset", id).onClick();
   assert.deepEqual(stored, presets);
 });
 
@@ -316,6 +328,36 @@ test("model defaults and save validation handle native Fast and model-specific e
   assert.deepEqual(validatePreset("Fast review", lanes, {}, "custom", live), { label: "Fast review", lanes });
   lanes.build[0].options.effort = "medium";
   assert.throws(() => validatePreset("Fast review", lanes, {}, "custom", live), /unavailable model or option/);
+});
+
+test("the model picker replaces model-specific variants when the selected model changes", () => {
+  const models = [
+    { id: "sol", name: "Sol", options: [
+      capability("reasoningEffort", ["medium", "high"]), capability("serviceTier", ["default", "priority", "ultrafast"]),
+    ] },
+    { id: "astra", name: "Astra", options: [
+      capability("reasoningEffort", ["low", "max"]), capability("serviceTier", ["default", "priority"]),
+      capability("responseMode", ["concise", "detailed"]),
+    ] },
+  ];
+  const providers = [{ instanceId: "codex", displayName: "Codex", models }, catalog[2]];
+  let target = { instanceId: "codex", model: "sol", options: { reasoningEffort: "high", serviceTier: "ultrafast" } };
+  function nodes(tree) {
+    return Array.isArray(tree) ? tree.flatMap(nodes)
+      : tree && typeof tree === "object" ? [tree, ...tree.children.flatMap(nodes)] : [];
+  }
+  const render = () => nodes(TargetPicker({ target, providers, close() {}, change: (next) => { target = next; } }));
+  const variantGroup = (tree, id) => tree.find((node) => node.props?.role === "group" && node.props["aria-label"] === id);
+  assert.ok(variantGroup(render(), "Speed").children.flat().some((button) => button.children.includes("Ultrafast")));
+  render().find((node) => node.tag === "button" && node.children.some((child) => child?.children?.includes("Astra"))).props.onClick();
+  assert.deepEqual(target, {
+    instanceId: "codex", model: "astra", options: { reasoningEffort: "low", serviceTier: "default", responseMode: "concise" },
+  });
+  assert.ok(!variantGroup(render(), "Speed").children.flat().some((button) => button.children.includes("Ultrafast")));
+  assert.ok(variantGroup(render(), "responseMode"));
+  target = defaultTarget("opencode", catalog[2].models[0]);
+  assert.ok(variantGroup(render(), "Variant"));
+  assert.equal(variantGroup(render(), "Speed"), undefined);
 });
 
 test("the composer selects the attachment group rather than the model cluster", () => {

@@ -26,6 +26,32 @@
   text-overflow: ellipsis;
 }
 
+.t3-orchestrator-controls .t3-orchestrator-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding-inline: .45rem;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 70%, transparent);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+.t3-orchestrator-trigger > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.t3-orchestrator-chevron,
+.t3-orchestrator-disclosure-chevron {
+  inline-size: .35rem;
+  block-size: .35rem;
+  flex: none;
+  border-inline-end: 1px solid currentColor;
+  border-block-end: 1px solid currentColor;
+  color: var(--muted-foreground);
+  transform: translateY(-.08rem) rotate(45deg);
+}
+
 .t3-orchestrator-controls :is(select, button):enabled:hover {
   background: color-mix(in srgb, var(--foreground) 7%, transparent);
   color: var(--foreground);
@@ -92,6 +118,12 @@
   display: grid;
   gap: .5rem;
   min-inline-size: 0;
+}
+
+.t3-orchestrator-settings {
+  --orchestrator-ease-out: cubic-bezier(.23, 1, .32, 1);
+  --orchestrator-surface: color-mix(in srgb, var(--foreground) 3%, var(--background));
+  --orchestrator-selected: color-mix(in srgb, var(--ring) 14%, var(--orchestrator-surface));
 }
 
 .t3-orchestrator-settings-actions {
@@ -172,6 +204,269 @@
 
 .t3-orchestrator-row-actions button + button {
   margin-inline-start: .125rem;
+}
+
+.t3-orchestrator-settings-toolbar {
+  justify-content: space-between;
+  margin-block-end: .25rem;
+}
+
+.t3-orchestrator-disclosure {
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--orchestrator-surface);
+  overflow: clip;
+}
+
+.t3-orchestrator-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .75rem .875rem;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.t3-orchestrator-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.t3-orchestrator-disclosure > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.t3-orchestrator-disclosure[open] .t3-orchestrator-disclosure-chevron {
+  transform: translateY(.08rem) rotate(225deg);
+}
+
+.t3-orchestrator-disclosure-content {
+  display: grid;
+  gap: .625rem;
+  padding: .625rem .875rem .875rem;
+  border-block-start: 1px solid var(--border);
+}
+
+.t3-orchestrator-disclosure:not([open]) .t3-orchestrator-disclosure-content {
+  display: none;
+}
+
+.t3-orchestrator-settings .t3-orchestrator-model-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
+}
+
+.t3-orchestrator-picker-cell {
+  padding: .625rem !important;
+}
+
+.t3-orchestrator-picker {
+  container-type: inline-size;
+  min-inline-size: 0;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--popover, var(--orchestrator-surface));
+  box-shadow: 0 .5rem 1.25rem #0002;
+  overflow: clip;
+  transform-origin: 35% top;
+}
+
+.t3-orchestrator-picker-main {
+  display: grid;
+  grid-template-columns: minmax(6rem, .8fr) minmax(10rem, 2fr) minmax(7rem, 1fr);
+}
+
+.t3-orchestrator-picker-rail,
+.t3-orchestrator-picker-models,
+.t3-orchestrator-picker-reasoning {
+  display: grid;
+  align-content: start;
+  gap: .25rem;
+  min-inline-size: 0;
+  padding: .5rem;
+}
+
+.t3-orchestrator-picker-models,
+.t3-orchestrator-picker-reasoning {
+  border-inline-start: 1px solid var(--border);
+}
+
+.t3-orchestrator-picker-models input {
+  inline-size: 100%;
+  margin-block-end: .125rem;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
+}
+
+.t3-orchestrator-picker-results {
+  display: grid;
+  gap: .125rem;
+  max-block-size: 15rem;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.t3-orchestrator-settings :is(.t3-orchestrator-picker-rail, .t3-orchestrator-picker-results, .t3-orchestrator-reasoning-choices, .t3-orchestrator-segments) > button {
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: start;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.t3-orchestrator-settings :is(.t3-orchestrator-picker-rail, .t3-orchestrator-picker-results, .t3-orchestrator-reasoning-choices, .t3-orchestrator-segments) > button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--ring) 26%, var(--border));
+  background: var(--orchestrator-selected);
+}
+
+.t3-orchestrator-picker-results > button,
+.t3-orchestrator-picker-heading {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.t3-orchestrator-picker-results > button > span:first-child,
+.t3-orchestrator-picker-heading > small {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.t3-orchestrator-picker small,
+.t3-orchestrator-option-group > span {
+  color: var(--muted-foreground);
+  font-size: .6875rem;
+}
+
+.t3-orchestrator-picker-heading {
+  margin-block-end: .25rem;
+  padding-inline: .25rem;
+}
+
+.t3-orchestrator-picker-heading > small {
+  text-align: end;
+}
+
+.t3-orchestrator-picker-footer,
+.t3-orchestrator-segments {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: .25rem;
+}
+
+.t3-orchestrator-picker-footer {
+  gap: .625rem;
+  padding: .5rem;
+  border-block-start: 1px solid var(--border);
+}
+
+.t3-orchestrator-picker-footer > button {
+  margin-inline-start: auto;
+}
+
+.t3-orchestrator-segments {
+  padding: .125rem;
+  border-radius: .5rem;
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+.t3-orchestrator-option-group,
+.t3-orchestrator-reasoning-choices {
+  display: grid;
+  gap: .2rem;
+}
+
+.t3-orchestrator-picker-reasoning .t3-orchestrator-option-group > span {
+  display: none;
+}
+
+.t3-orchestrator-reasoning-choices {
+  position: relative;
+}
+
+.t3-orchestrator-reasoning-choices::before {
+  content: "";
+  position: absolute;
+  inset: .6rem auto .6rem .6rem;
+  inline-size: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+
+.t3-orchestrator-settings .t3-orchestrator-reasoning-choices > button {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+
+.t3-orchestrator-reasoning-choices > button::before {
+  content: "";
+  z-index: 1;
+  flex: none;
+  inline-size: .35rem;
+  block-size: .35rem;
+  margin-inline-start: -.1rem;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+}
+
+.t3-orchestrator-reasoning-choices > button[aria-pressed="true"]::before {
+  background: var(--ring);
+  box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--ring) 24%, transparent);
+}
+
+.t3-orchestrator-settings .t3-orchestrator-picker-results > button > span {
+  min-inline-size: 0;
+}
+
+@container (max-width: 36rem) {
+  .t3-orchestrator-picker-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .t3-orchestrator-picker-rail {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .t3-orchestrator-picker-models,
+  .t3-orchestrator-picker-reasoning {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .t3-orchestrator-controls button,
+  .t3-orchestrator-settings button {
+    transition: transform 120ms cubic-bezier(.23, 1, .32, 1), background-color 120ms ease;
+  }
+
+  .t3-orchestrator-controls button:active:not(:focus-visible),
+  .t3-orchestrator-settings button:active:not(:focus-visible) {
+    transform: scale(.97);
+  }
+
+  .t3-orchestrator-disclosure[data-pointer-motion="true"] .t3-orchestrator-disclosure-chevron {
+    transition: transform 150ms var(--orchestrator-ease-out);
+  }
+
+  .t3-orchestrator-disclosure[data-pointer-motion="true"][open] .t3-orchestrator-disclosure-content,
+  .t3-orchestrator-picker[data-pointer-motion="true"] {
+    transition: transform 160ms var(--orchestrator-ease-out), opacity 160ms var(--orchestrator-ease-out);
+    @starting-style {
+      opacity: .35;
+      transform: translateY(-.25rem);
+    }
+  }
 }
 
 @media (max-width: 480px) {
