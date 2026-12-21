@@ -126,9 +126,10 @@ function prepareInWorker(input) {
   });
 }
 
-function hookPatcher(t3x, patch, helperScript) {
+function hookPatcher(t3x, patch, helperScript, launcherScript) {
   const planPath = path.join(t3x.dataDir, "hook-install.json");
   const statusPath = path.join(t3x.dataDir, "hook-install-status.json");
+  const logPath = path.join(t3x.dataDir, "hook-installer.log");
   let active;
   let finishing;
   async function localEnvironment(scope) {
@@ -164,9 +165,13 @@ function hookPatcher(t3x, patch, helperScript) {
       if (previous?.state !== "installed" || !job) return;
       try {
         await t3x.delegation.update({ ...job.scope, policy: job.policy });
-        await writeJson(statusPath, { state: "ready", message: "Hook installed and preset applied." });
+        await writeJson(statusPath, {
+          state: "ready",
+          step: "complete",
+          message: "Hook installed and preset applied.",
+        });
       } catch (error) {
-        await writeJson(statusPath, { state: "error", canSync: true, message: error.message });
+        await writeJson(statusPath, { state: "error", step: "verify", canSync: true, message: error.message });
       }
     })().finally(() => {
       finishing = null;
@@ -178,19 +183,23 @@ function hookPatcher(t3x, patch, helperScript) {
     await localEnvironment(scope);
     await resume();
     const [job, previous] = await Promise.all([readJson(planPath), readJson(statusPath)]);
-    if (previous?.state === "scheduled" && !active && Date.now() - job?.startedAt > 90000) {
+    const timedOut = previous?.step === "launch" && !previous.workerStarted ? 15000 : 90000;
+    if (previous?.state === "scheduled" && !active && Date.now() - job?.startedAt > timedOut) {
       const interrupted = {
         state: "error",
-        message: "The installer stopped before reporting a result. Check the setup and retry.",
+        step: previous.step ?? "launch",
+        message: previous.workerStarted
+          ? "The installer stopped before completing this step. Retry installation."
+          : "Windows did not start the installer. Retry installation.",
       };
       await writeJson(statusPath, interrupted);
-      return interrupted;
+      return { ...interrupted, canInstall: true };
     }
-    if (previous?.state === "scheduled" || active)
-      return { state: "scheduled", message: "Installing the hook and restarting T3EX…" };
+    if (previous?.state === "scheduled") return previous;
+    if (active) return { state: "scheduled", step: "prepare", message: "Preparing the patch archive." };
     if (t3x.delegation?.version === 1) {
       if (previous?.state === "error" && previous.canSync) return previous;
-      return { state: "ready", message: "Backend hook is available." };
+      return { state: "ready", step: previous?.step, message: "Backend hook is available." };
     }
     const info = await identifyInstall();
     if (info.digest === patch.after)
@@ -218,11 +227,22 @@ function hookPatcher(t3x, patch, helperScript) {
       const stage = info.archive + suffix + ".pending";
       const backup = info.archive + suffix + ".backup";
       const helper = path.join(t3x.dataDir, "install-hook.ps1");
+      const launcher = path.join(t3x.dataDir, "launch-hook.ps1");
+      const launchPlan = path.join(t3x.dataDir, "install" + suffix + ".json");
+      let step = "prepare";
       try {
         await fsp.mkdir(t3x.dataDir, { recursive: true });
+        await writeJson(statusPath, {
+          state: "scheduled",
+          step,
+          message: "Preparing and verifying the patch archive.",
+        });
         const { originalHash, stagedHash } = await prepareInWorker({ archive: info.archive, stage, patch });
         await fsp.writeFile(helper, helperScript, "utf8");
-        await writeJson(planPath, {
+        await fsp.writeFile(launcher, launcherScript, "utf8");
+        const job = {
+          token: suffix,
+          activePlan: planPath,
           ...info,
           stage,
           backup,
@@ -233,8 +253,11 @@ function hookPatcher(t3x, patch, helperScript) {
           startedAt: Date.now(),
           scope,
           policy,
-        });
-        await writeJson(statusPath, { state: "scheduled", message: "Restarting T3EX to load the patch." });
+        };
+        await writeJson(planPath, job);
+        await writeJson(launchPlan, job);
+        step = "launch";
+        await writeJson(statusPath, { state: "scheduled", step, message: "Starting the Windows installer." });
         const powerShell = path.join(
           process.env.SystemRoot,
           "System32",
@@ -242,19 +265,49 @@ function hookPatcher(t3x, patch, helperScript) {
           "v1.0",
           "powershell.exe"
         );
-        const child = spawn(
-          powerShell,
-          ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", helper, planPath],
-          { detached: true, stdio: "ignore", windowsHide: true }
-        );
-        await new Promise((resolve, reject) => {
-          child.once("spawn", resolve);
-          child.once("error", reject);
-        });
-        child.unref();
+        const log = await fsp.open(logPath, "w");
+        try {
+          // PowerShell without a console can ignore -File when spawned detached. Start a hidden
+          // bootstrap normally and let the Windows shell launch the worker outside T3EX.
+          const child = spawn(
+            powerShell,
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-ExecutionPolicy",
+              "RemoteSigned",
+              "-File",
+              launcher,
+              helper,
+              launchPlan,
+            ],
+            { detached: false, stdio: ["ignore", log.fd, log.fd], windowsHide: true }
+          );
+          child.once("exit", (code, signal) => {
+            if (code === 0) return;
+            void (async () => {
+              const current = await readJson(statusPath);
+              if (current?.state !== "scheduled") return;
+              const logText = (await fsp.readFile(logPath, "utf8")).trim().slice(0, 400);
+              await writeJson(statusPath, {
+                state: "error",
+                step: current.step,
+                message: logText || "Windows installer exited before completing (exit " + (code ?? signal) + ").",
+              });
+              await fsp.rm(stage, { force: true });
+            })().catch((error) => t3x.log(error.message));
+          });
+          await new Promise((resolve, reject) => {
+            child.once("spawn", resolve);
+            child.once("error", reject);
+          });
+          child.unref();
+        } finally {
+          await log.close();
+        }
       } catch (error) {
         await fsp.rm(stage, { force: true });
-        await writeJson(statusPath, { state: "error", message: error.message });
+        await writeJson(statusPath, { state: "error", step, message: error.message });
         throw error;
       }
     })();
@@ -264,7 +317,13 @@ function hookPatcher(t3x, patch, helperScript) {
     } finally {
       active = null;
     }
-    return { state: "scheduled", message: "Restarting T3EX to load the patch." };
+    return (
+      (await readJson(statusPath)) ?? {
+        state: "scheduled",
+        step: "launch",
+        message: "Starting the Windows installer.",
+      }
+    );
   }
 
   async function applied() {

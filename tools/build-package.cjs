@@ -53,6 +53,7 @@ const helpers = archiveSource.slice(
 );
 const patcher = fs.readFileSync(path.join(__dirname, "patcher.mjs"), "utf8");
 const worker = fs.readFileSync(path.join(__dirname, "install-hook.ps1"), "utf8");
+const launcher = fs.readFileSync(path.join(__dirname, "launch-hook.ps1"), "utf8");
 const server = fs.readFileSync(path.join(project, "server.mjs"), "utf8");
 const out = path.join(project, "dist", "package");
 fs.mkdirSync(out, { recursive: true });
@@ -64,6 +65,7 @@ const moduleSource = [
   helpers,
   "const HOOK_PATCH = " + JSON.stringify(patch) + ";",
   "const HOOK_HELPER = " + JSON.stringify(worker) + ";",
+  "const HOOK_LAUNCHER = " + JSON.stringify(launcher) + ";",
   server,
 ]
   .join("\n")

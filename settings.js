@@ -667,6 +667,38 @@ function delegationPolicy(id, configs) {
   };
 }
 
+function HookInstallProgress({ state }) {
+  const steps = [
+    ["prepare", "Stage and verify archive"],
+    ["launch", "Start Windows installer"],
+    ["close", "Close T3EX"],
+    ["replace", "Install hook and save backup"],
+    ["verify", "Restart and verify preset"],
+  ];
+  if (!state.step) return null;
+  const done = state.step === "complete";
+  const index = done ? steps.length : steps.findIndex(([key]) => key === state.step);
+  if (index < 0) return null;
+  return h(
+    "section",
+    { className: "t3o-install-progress", "aria-label": "Hook installation progress" },
+    h("progress", { max: steps.length, value: index, "aria-label": "Completed installation steps" }),
+    h(
+      "ol",
+      null,
+      steps.map(([key, label], i) => {
+        const phase = i < index ? "Complete" : i > index ? "Pending" : state.kind === "error" ? "Failed" : "Running";
+        return h(
+          "li",
+          { key, "data-phase": phase, "aria-current": i === index ? "step" : undefined },
+          h("span", null, label),
+          h("span", null, phase)
+        );
+      })
+    )
+  );
+}
+
 function DelegationSettings() {
   const [state, setState] = React.useState({ kind: "checking", message: "Checking backend…" });
   const chat = host.chat.last();
@@ -686,11 +718,12 @@ function DelegationSettings() {
     if (status.remote)
       return { kind: "pending", message: "Open a local thread to configure this T3EX installation." };
     const patch = await host.server.call("delegation.patchStatus", scope);
-    if (patch.state === "scheduled") return { kind: "installing", message: patch.message };
+    if (patch.state === "scheduled") return { kind: "installing", step: patch.step, message: patch.message };
     if (patch.state === "error")
       return {
         kind: "error",
         message: patch.message,
+        step: patch.step,
         action: patch.canInstall ? "install" : patch.canSync ? "sync" : undefined,
       };
     if (status.version === 1) {
@@ -698,6 +731,7 @@ function DelegationSettings() {
       return JSON.stringify(verified.policy) === JSON.stringify(policy)
         ? {
             kind: "ready",
+            step: patch.step,
             message: policy ? policy.label + " is enforced for T3 delegated tasks." : "Default routing is active.",
           }
         : { kind: "pending", message: "Backend preset needs syncing.", action: "sync" };
@@ -705,22 +739,47 @@ function DelegationSettings() {
     return { kind: "pending", message: patch.message, action: patch.canInstall ? "install" : undefined };
   }
 
+  const launchPending = React.useRef(false);
   const installing = state.kind === "installing";
   React.useLayoutEffect(() => {
+    let alive = true;
+    setState({ kind: "checking", message: "Checking backend…" });
+    Promise.resolve()
+      .then(() => inspect(request()))
+      .then(
+        (next) => {
+          if (alive) setState(next);
+        },
+        (error) => {
+          if (alive) setState({ kind: "pending", message: error.message });
+        }
+      );
+    return () => {
+      alive = false;
+    };
+  }, [threadKey, saved.preset, configs]);
+
+  React.useEffect(() => {
+    if (!installing) return;
     let alive = true;
     let timer;
     async function check() {
       try {
         const next = await inspect(request());
         if (!alive) return;
+        if (launchPending.current && next.kind !== "installing") {
+          timer = setTimeout(check, 300);
+          return;
+        }
         setState(next);
         if (next.kind === "installing") timer = setTimeout(check, 1000);
       } catch (error) {
-        if (alive) setState({ kind: installing ? "error" : "pending", message: error.message });
+        if (!alive) return;
+        if (launchPending.current) timer = setTimeout(check, 300);
+        else setState((previous) => ({ kind: "error", step: previous.step, message: error.message }));
       }
     }
-    if (!installing) setState({ kind: "checking", message: "Checking backend…" });
-    void check();
+    timer = setTimeout(check, 150);
     return () => {
       alive = false;
       clearTimeout(timer);
@@ -730,12 +789,22 @@ function DelegationSettings() {
   async function fix() {
     const action = state.action;
     if (!action) return;
-    setState({ kind: "checking", message: action === "install" ? "Preparing verified patch…" : "Applying preset…" });
+    launchPending.current = action === "install";
+    setState(
+      action === "install"
+        ? { kind: "installing", step: "prepare", message: "Preparing verified patch…" }
+        : { kind: "checking", message: "Applying preset…" }
+    );
     try {
       const { scope, policy } = request();
       if (action === "install") {
         const next = await host.server.call("delegation.installHook", { scope, policy });
-        setState({ kind: "installing", message: next.message });
+        setState({
+          kind: next.state === "error" ? "error" : "installing",
+          step: next.step ?? "launch",
+          message: next.message,
+          action: next.state === "error" ? "install" : undefined,
+        });
       } else {
         await host.server.call("delegation.apply", { ...scope, policy });
         const next = await inspect({ scope, policy });
@@ -746,7 +815,9 @@ function DelegationSettings() {
         );
       }
     } catch (error) {
-      setState({ kind: "error", message: error.message, action });
+      setState((current) => ({ kind: "error", step: current.step, message: error.message, action }));
+    } finally {
+      launchPending.current = false;
     }
   }
 
@@ -754,6 +825,7 @@ function DelegationSettings() {
     "div",
     { className: "t3o-effort-preferences t3o-delegation-settings" },
     h("strong", null, "Subagent preset enforcement"),
+    h(HookInstallProgress, { state }),
     h("p", null, "Applies to T3 delegated tasks. Provider-native subagents use their provider’s configuration."),
     h(
       "div",
