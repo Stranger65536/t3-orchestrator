@@ -4,13 +4,13 @@ A T3 Code Extensions (T3EX) plugin for selecting a role and model preset per thr
 
 ## Install
 
-In stock T3EX, open **Settings → Extensions → Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.16.0.zip`. Approve UI, T3 internals and background access. The ZIP includes the extension background module and the in-place patch for recognized T3EX 0.1.17 backends on Windows x64, Linux x64 or arm64, and macOS. The archive must match a supported fingerprint. If upgrading from 0.8, quit the companion and start stock T3EX first. The composer integration depends on the asset names and command interface in T3 Code 0.1.17.
+In stock T3EX, open **Settings → Extensions → Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.16.1.zip`. Approve UI, T3 internals and background access. The ZIP includes the extension background module and the in-place patch for recognized T3EX 0.1.17 backends on Windows x64, Linux x64 or arm64, and macOS. The archive must match a supported fingerprint. If upgrading from 0.8, quit the companion and start stock T3EX first. The composer integration depends on the asset names and command interface in T3 Code 0.1.17.
 
 ## Android
 
 Connect the T3 Android app to the environment running T3EX. Update the hook in **Orchestrator Settings** after installing this release. Open an existing desktop thread once to sync its saved role and custom presets. The server can then answer pickers while the desktop is showing another thread.
 
-Send one command by itself in the thread, without attachments.
+Type `/t3-orchestrator` in the Android composer and pick a command from the menu. You can also type the full command. Send it by itself, without attachments.
 
 | Command | Opens |
 |---|---|
@@ -64,7 +64,7 @@ node tools/build-package.cjs
 npm run release -- "C:\path\to\verified-pre-hook.backup"
 ```
 
-The release command gates ZIP creation on the test suite, stock fingerprint, three resolver upgrade paths and both generated server modules. The clean build uses pinned T3EX source regions and ASAR helpers in tools/t3ex, without inspecting local installations. To update the pins, verify the source regions and output hash against the target archives. Tag the release commit with an annotated version matching plugin.json.
+The release command gates ZIP creation on the test suite, stock fingerprint, four resolver upgrade paths and both generated server modules. The clean build uses pinned T3EX source regions and ASAR helpers in tools/t3ex, without inspecting local installations. To update the pins, verify the source regions and output hash against the target archives. Tag the release commit with an annotated version matching plugin.json.
 
 Named sends require a verified compatible backend and a matching policy. After upgrading, open Orchestrator Settings to install any required resolver update. Backups created from 0.14.0 onward have a sibling receipt containing the full archive digest. Keep it with the backup. Historical backups without receipts use a comparison of packed entries.
 

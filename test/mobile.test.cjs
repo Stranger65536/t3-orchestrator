@@ -102,3 +102,28 @@ test("only human commands open pickers and system notices do not edit messages",
   assert.equal(events[2].payload.runId,null);
   assert.equal(notice(thread.id,"a",3,"now","Plan · Default").payload.type,"system_notice");
 });
+
+test("the mobile menu advertises the actual picker commands in provider and workspace lists",async t=>{
+  const {bridge,ask}=await fixture(t);
+  const {withOrchestratorCommands}=require("../tools/mobile-menu.cjs");
+  const key=Symbol.for("t3-orchestrator.mobile.v1");
+  const providerCommand={name:"compact"};
+  const providers=[{instanceId:"codex",catalogDigest:"previous",slashCommands:[providerCommand],
+    workspaceSnapshots:[{cwd:"test",slashCommands:[providerCommand,{name:"t3-orchestrator-mode"}]}]}];
+  assert.equal(withOrchestratorCommands(providers),providers);
+  globalThis[key]=bridge;
+  t.after(()=>delete globalThis[key]);
+  const advertised=withOrchestratorCommands(providers);
+  const names=["compact","t3-orchestrator-mode","t3-orchestrator-preset"];
+  assert.deepEqual(advertised[0].slashCommands.map(item=>item.name),names);
+  assert.deepEqual(advertised[0].workspaceSnapshots[0].slashCommands.map(item=>item.name),names);
+  assert.notEqual(advertised[0].catalogDigest,providers[0].catalogDigest);
+  assert.equal(providers[0].slashCommands.length,1);
+  assert.deepEqual(withOrchestratorCommands(advertised),advertised);
+  for(const item of bridge.commands) {
+    const command=item.name.slice("t3-orchestrator-".length);
+    assert.match((await ask(command)).question,new RegExp("Which "+command));
+    const sent=await bridge.handle({text:"/"+item.name+" "},thread,providers);
+    assert.match(sent.question.question,new RegExp("Which "+command));
+  }
+});

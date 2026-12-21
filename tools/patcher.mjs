@@ -83,7 +83,8 @@ async function readHookTarget(file, key) {
 async function verifiedDigest(file, patch) {
   const digest = sha256(await readHookTarget(file, patch.key));
   if (patch.runtime) {
-    const expected = digest === patch.after ? patch.runtime.after : patch.runtime.before;
+    const keepRuntime = patch.upgrades?.some(upgrade => upgrade.before === digest && upgrade.keepRuntime);
+    const expected = digest === patch.after || keepRuntime ? patch.runtime.after : patch.runtime.before;
     if (sha256(await readHookTarget(file, patch.runtime.key)) !== expected)
       throw new Error("The T3EX runtime does not match the expected hook version.");
   }
@@ -93,10 +94,11 @@ async function verifiedDigest(file, patch) {
 export async function stageHookArchive({ archive, stage, patch }) {
   const originalHash = await archiveHash(archive);
   const asar = readAsar(archive);
-  const replacements = new Map();
-  for (const entry of [patch, patch.runtime].filter(Boolean)) {
-    replacements.set(entry.key, patchEntry(asar.read(entry.key), entry));
-  }
+  const digest = await verifiedDigest(archive, patch);
+  const keepRuntime = patch.upgrades?.some(upgrade => upgrade.before === digest && upgrade.keepRuntime);
+  const replacements = new Map([[patch.key, patchEntry(asar.read(patch.key), patch)]]);
+  if (patch.runtime && !keepRuntime)
+    replacements.set(patch.runtime.key, patchEntry(asar.read(patch.runtime.key), patch.runtime));
   function patchEntry(original, patch) {
     const digest = sha256(original);
     const edits = digest === patch.before ? patch.edits : patch.upgrades?.find(u => digest === u.before)?.edits;
@@ -317,7 +319,8 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       }
       if (t3x.delegation?.version !== 1) return;
       try {
-        if (job.policy) await t3x.delegation.update({ ...job.scope, policy: job.policy });
+        if (job.policy && !(await t3x.delegation.status(job.scope)).selection)
+          await t3x.delegation.update({ ...job.scope, policy: job.policy });
         await writeJson(statusPath, {
           state: "ready",
           step: "complete",

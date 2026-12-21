@@ -27,7 +27,7 @@ test("clean checkout produces identical package bytes and all pinned upgrades", 
   const text = first.at(-1).toString();
   const patch = JSON.parse(text.match(/^const HOOK_PATCH = (.*);$/m)[1]);
   assert.deepEqual(patch,makePatch());
-  assert.equal(patch.upgrades.length,3);
+  assert.equal(patch.upgrades.length,4);
   const server = path.join(dir,"dist/package/server.mjs");
   const lib = await import(pathToFileURL(server));
   const handlers = {};
@@ -51,13 +51,20 @@ test("clean checkout produces identical package bytes and all pinned upgrades", 
       read:key=>Buffer.from(key==="main"?"stock":value)},new Map(),dual);
   }
   dualArchive("bad");
-  await assert.rejects(worker.stageHookArchive({archive:dual,stage,patch:{...mini,runtime}}), /not supported/);
+  await assert.rejects(worker.stageHookArchive({archive:dual,stage,patch:{...mini,runtime}}), /does not match the expected hook version/);
   assert.equal(fs.existsSync(stage),false);
   assert.equal(readAsar(dual).read("main").toString(),"stock");
   dualArchive("old");
   await worker.stageHookArchive({archive:dual,stage,patch:{...mini,runtime}});
   assert.equal(readAsar(stage).read("main").toString(),"patched");
   assert.equal(readAsar(stage).read("runtime").toString(),"new");
+  const upgraded = stage + ".upgrade";
+  const menuPatch = {...mini, runtime, after:sha256("menu"), upgrades:[
+    {before:mini.after, keepRuntime:true, edits:[{from:"patched",to:"menu"}]},
+  ]};
+  await worker.stageHookArchive({archive:stage, stage:upgraded, patch:menuPatch});
+  assert.equal(readAsar(upgraded).read("main").toString(),"menu");
+  assert.equal(readAsar(upgraded).read("runtime").toString(),"new");
   const activePlan=path.join(dir,"active.json"), file=path.join(dir,"launch.json");
   const job={archive,activePlan,token:"first",backup:archive+".backup",stage:archive+".pending",operation:"install"};
   async function prepare(plan){

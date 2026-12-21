@@ -1,10 +1,10 @@
 // This module is packaged with routing.js and runs in the T3EX server process.
 // The archive bridge only supplies authenticated user commands and live providers.
 const mobileKey = Symbol.for("t3-orchestrator.mobile.v1");
-const mobileCommands = new Map([
-  ["/t3-orchestrator-mode", "role"],
-  ["/t3-orchestrator-preset", "preset"],
-]);
+const mobileCommands = [
+  {name:"t3-orchestrator-mode", field:"role", description:"View or change the Orchestrator mode"},
+  {name:"t3-orchestrator-preset", field:"preset", description:"View or change the Orchestrator preset"},
+];
 
 function mobileChoices(field, configs) {
   return field === "role"
@@ -86,7 +86,7 @@ function mobileBridge(t3x) {
     const configs = await readJson(catalogFile) ?? presets;
     const status = await t3x.delegation.status(scope);
     const current = mobileSelection(status, thread, configs);
-    const field = !command.attachments?.length && mobileCommands.get(command.text?.trim());
+    const field = !command.attachments?.length && mobileCommands.find(({name}) => command.text?.trim() === "/" + name)?.field;
     if (field) return { question: mobileQuestion(field, current, configs) };
     const next = item ? mobileAnswer(command, item, current, configs) : current;
     if (!next) return { cancelled: true };
@@ -104,5 +104,5 @@ function mobileBridge(t3x) {
       ...(parent ? {modelSelection: selectionFor(parent, command.modelSelection ?? thread.modelSelection)} : {}),
     };
   }
-  return { publish, handle };
+  return { publish, handle, commands:mobileCommands.map(({name, description}) => ({name, description})) };
 }

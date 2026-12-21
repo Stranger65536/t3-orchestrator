@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { readAsar, sha256, checkModuleSyntax } = require("./t3ex/asar.cjs");
 const { upgradeResolver } = require("./resolver.cjs");
 const { runtimeEdits } = require("./mobile-hook.cjs");
+const { mobileMenuEdits } = require("./mobile-menu.cjs");
 const { mobileHost, surfaceEdit } = require("./mobile-host.cjs");
 const pin = require("./t3ex/inputs.json");
 const project = path.resolve(__dirname, "..");
@@ -17,12 +18,14 @@ function makePatch() {
   assert.equal(sha256(to), "80cd1f74ea7be24a7c6da01e2c37be00503f6f214bc474b9f72524983eb24ff3",
     "Resolver changed. Reverify the output against the stock archive.");
   const host = mobileHost(pin.managedHost);
-  const upgrade = [{from:pin.managedHost,to:host},surfaceEdit()];
+  const menuEdits = mobileMenuEdits();
+  const upgrade = [{from:pin.managedHost,to:host},surfaceEdit(),...menuEdits];
   return {
     t3Version: pin.t3Version, key: pin.key, before: pin.before,
-    after: "5b9e03645b3ad6458c1f74e840548bcb8036bdff344b0e3772019ee44a3878f7",
-    edits: [{from:pin.stockDelegate,to}, {from:pin.stockHost,to:host},surfaceEdit()],
+    after: "773d8ec5e793cb5fbaaf2efc78da826e26938b44404ed376eab0af893b45755a",
+    edits: [{from:pin.stockDelegate,to}, {from:pin.stockHost,to:host},surfaceEdit(),...menuEdits],
     upgrades: [
+      {before:"5b9e03645b3ad6458c1f74e840548bcb8036bdff344b0e3772019ee44a3878f7", edits:menuEdits, keepRuntime:true},
       {before:pin.after, edits:upgrade},
       ...pin.prior.map(({before,delegate}) => ({before,edits:[{from:delegate,to},...upgrade]})),
     ],
