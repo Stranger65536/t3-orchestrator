@@ -12,5 +12,6 @@ export function activate(t3x) {
     return result;
   });
   t3x.handle("delegation.patchStatus", (scope) => patcher.status(scope));
+  t3x.handle("delegation.previewHook", (request) => patcher.preview(request));
   t3x.handle("delegation.installHook", (request) => patcher.install(request));
 }

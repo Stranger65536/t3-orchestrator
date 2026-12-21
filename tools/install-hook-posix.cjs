@@ -5,10 +5,10 @@ const { createHash } = require("node:crypto");
 const { execFileSync, spawn } = require("node:child_process");
 const readline = require("node:readline/promises");
 const file = process.argv[2];
-const job = JSON.parse(fs.readFileSync(file, "utf8"));
+let job = JSON.parse(fs.readFileSync(file, "utf8"));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const mac = process.platform === "darwin";
-let step = "launch";
+let step = "prepare";
 let swapped = false;
 let closed = false;
 
@@ -78,7 +78,14 @@ function sign() {
 async function install() {
   if (!current()) return;
   show("T3 Orchestrator installer");
-  show("[1/5] Patch archive staged.", 32);
+  report("scheduled", "[1/5] Preparing and verifying the archive.");
+  if (job.moduleUrl) {
+    const bundled = await import(job.moduleUrl);
+    await bundled.prepareExternalArchive(file);
+    job = JSON.parse(fs.readFileSync(file, "utf8"));
+  }
+  show("[1/5] Archive staged and verified.", 32);
+  step = "launch";
   report("scheduled", "[2/5] Verifying the staged archive.");
   if ((await digest(job.stage)) !== job.stagedHash) throw new Error("The staged archive failed verification.");
   if (!job.offline) {
@@ -126,7 +133,7 @@ async function install() {
     await pause(600);
     const result = JSON.parse(fs.readFileSync(job.status, "utf8"));
     if (result.state === "ready") {
-      show("Hook loaded and preset verified.", 32);
+      show(result.message, 32);
       return;
     }
     if (result.state === "error") {
@@ -134,7 +141,7 @@ async function install() {
       return;
     }
   } while (Date.now() < deadline);
-  show("Archive installed. T3EX has not confirmed the preset yet.", 33);
+  show("Archive replaced. T3EX has not confirmed the result yet.", 33);
 }
 
 install()

@@ -39,11 +39,22 @@ function Open-App {
 }
 $closed = $false
 $installed = $false
-$step = 'launch'
+$step = 'prepare'
 try {
   if (-not (Test-CurrentJob)) { exit 0 }
   Show-Step "T3 Orchestrator installer" Cyan
-  Show-Step "[1/5] Patch archive staged and verified." Green
+  Write-Status 'scheduled' '[1/5] Preparing and verifying the archive.' 'prepare'
+  if ($plan.prepareFile) {
+    $previousMode = $env:ELECTRON_RUN_AS_NODE
+    try {
+      $env:ELECTRON_RUN_AS_NODE = '1'
+      & $plan.executable $plan.prepareFile $PlanPath | Out-Host
+      if ($LASTEXITCODE -ne 0) { throw 'Archive preparation failed. See the installer output.' }
+    } finally { $env:ELECTRON_RUN_AS_NODE = $previousMode }
+    $plan = [IO.File]::ReadAllText($PlanPath) | ConvertFrom-Json
+  }
+  Show-Step "[1/5] Archive staged and verified." Green
+  $step = 'launch'
   Write-Status 'scheduled' 'Verifying the staged archive.' $step
   Start-Sleep -Milliseconds 900
   if ((Get-Digest $plan.stage) -ne $plan.stagedHash) { throw 'The staged archive failed verification.' }
@@ -69,7 +80,7 @@ try {
   $installed = $true
   if ((Get-Digest $plan.archive) -ne $plan.stagedHash) { throw 'The installed archive failed verification.' }
   $step = 'verify'
-  Write-Status 'installed' 'Hook installed. Restarting T3EX to verify the preset.' $step
+  Write-Status 'installed' 'Archive replaced. Restarting T3EX to verify the result.' $step
   if (-not $plan.offline) {
     Open-App
     $deadline = [DateTime]::UtcNow.AddSeconds(35)
@@ -77,9 +88,9 @@ try {
       Start-Sleep -Milliseconds 600
       $result = [IO.File]::ReadAllText($plan.status) | ConvertFrom-Json
     } while ($result.state -eq "installed" -and [DateTime]::UtcNow -lt $deadline)
-    if ($result.state -eq "ready") { Show-Step "[5/5] Hook loaded and preset verified." Green }
+    if ($result.state -eq "ready") { Show-Step ("[5/5] " + $result.message) Green }
     elseif ($result.state -eq "error") { Show-Step $result.message Red }
-    else { Show-Step "Archive installed. T3EX has not confirmed the preset yet." Yellow }
+    else { Show-Step "Archive replaced. T3EX has not confirmed the result yet." Yellow }
   }
 } catch {
   $message = $_.Exception.Message

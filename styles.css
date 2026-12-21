@@ -676,3 +676,5 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 .t3o-install-progress li[data-phase="Running"] { color: var(--foreground); font-weight: 500; }
 .t3o-install-progress li[data-phase="Complete"] > :last-child { color: var(--success, #59c698); }
 .t3o-install-progress li[data-phase="Failed"] > :last-child { color: var(--destructive, #ed777c); }
+.t3o-confirm-paths { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:.3rem .65rem; margin:0; }
+.t3o-confirm-paths dd { margin:0; overflow-wrap:anywhere; color:var(--muted-foreground); }

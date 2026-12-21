@@ -672,7 +672,7 @@ function HookInstallProgress({ state }) {
     ["prepare", "Stage and verify archive"],
     ["launch", "Open installer window"],
     ["close", "Close T3EX"],
-    ["replace", "Install hook and save backup"],
+    ["replace", "Replace archive and save backup"],
     ["verify", "Restart and verify preset"],
   ];
   if (!state.step) return null;
@@ -701,6 +701,7 @@ function HookInstallProgress({ state }) {
 
 function DelegationSettings() {
   const [state, setState] = React.useState({ kind: "checking", message: "Checking backend…" });
+  const [confirmation, setConfirmation] = React.useState(null);
   const chat = host.chat.last();
   const threadKey = chat?.threadKey;
   const saved = host.storage.use("thread:" + (threadKey ?? ""), {});
@@ -732,11 +733,17 @@ function DelegationSettings() {
         ? {
             kind: "ready",
             step: patch.step,
+            canRestore: patch.canRestore,
             message: policy ? policy.label + " is enforced for T3 delegated tasks." : "Default routing is active.",
           }
-        : { kind: "pending", message: "Backend preset needs syncing.", action: "sync" };
+        : { kind: "pending", message: "Backend preset needs syncing.", action: "sync", canRestore: patch.canRestore };
     }
-    return { kind: "pending", message: patch.message, action: patch.canInstall ? "install" : undefined };
+    return {
+      kind: patch.step === "complete" ? "ready" : "pending",
+      step: patch.step,
+      message: patch.message,
+      action: patch.canInstall ? "install" : undefined,
+    };
   }
 
   const launchPending = React.useRef(false);
@@ -786,24 +793,43 @@ function DelegationSettings() {
     };
   }, [threadKey, saved.preset, configs, installing]);
 
-  async function fix() {
-    const action = state.action;
+  async function preview(operation) {
+    setConfirmation({ loading: true });
+    try {
+      const { scope } = request();
+      const details = await host.server.call("delegation.previewHook", { scope, operation });
+      setConfirmation({ ...details, operation, threadKey });
+    } catch (error) {
+      setConfirmation({ error: error.message });
+    }
+  }
+
+  async function fix(approved) {
+    const action = approved?.operation ?? state.action;
+    const archiveChange = action === "install" || action === "restore";
+    if (archiveChange && !approved) return preview(action);
+    if (archiveChange && approved.threadKey !== threadKey) {
+      setConfirmation({ error: "The thread changed. Confirm the operation again." });
+      return;
+    }
+    setConfirmation(null);
     if (!action) return;
-    launchPending.current = action === "install";
+    launchPending.current = archiveChange;
     setState(
-      action === "install"
+      archiveChange
         ? { kind: "installing", step: "prepare", message: "Preparing verified patch…" }
         : { kind: "checking", message: "Applying preset…" }
     );
     try {
       const { scope, policy } = request();
-      if (action === "install") {
-        const next = await host.server.call("delegation.installHook", { scope, policy });
+      if (archiveChange) {
+        const next = await host.server.call("delegation.installHook", { scope, policy, token: approved.token });
         setState({
           kind: next.state === "error" ? "error" : "installing",
           step: next.step ?? "launch",
           message: next.message,
-          action: next.state === "error" ? "install" : undefined,
+          action: next.state === "error" && action === "install" ? "install" : undefined,
+          canRestore: next.state === "error" && action === "restore",
         });
       } else {
         await host.server.call("delegation.apply", { ...scope, policy });
@@ -815,7 +841,13 @@ function DelegationSettings() {
         );
       }
     } catch (error) {
-      setState((current) => ({ kind: "error", step: current.step, message: error.message, action }));
+      setState((current) => ({
+        kind: "error",
+        step: current.step,
+        message: error.message,
+        action: action === "restore" ? undefined : action,
+        canRestore: action === "restore",
+      }));
     } finally {
       launchPending.current = false;
     }
@@ -838,10 +870,61 @@ function DelegationSettings() {
       ),
       h(
         "button",
-        { type: "button", disabled: !state.action, onClick: fix },
+        { type: "button", disabled: !state.action || Boolean(confirmation), onClick: () => fix() },
         state.action === "install" ? "Install hook and restart" : "Fix routing"
+      ),
+      state.canRestore &&
+        h(
+          "button",
+          { type: "button", disabled: Boolean(confirmation), onClick: () => preview("restore") },
+          "Restore stock archive"
+        )
+    ),
+    confirmation &&
+      h(
+        "section",
+        { className: "t3o-install-progress", "aria-label": "Confirm T3EX archive operation" },
+        h(
+          "strong",
+          null,
+          confirmation.operation === "restore" ? "Restore the pre-hook archive" : "Install the delegation hook"
+        ),
+        confirmation.loading
+          ? h("p", { role: "status" }, "Checking archive and backup paths…")
+          : confirmation.error
+          ? h("p", { role: "alert" }, confirmation.error)
+          : h(
+              React.Fragment,
+              null,
+              h(
+                "p",
+                null,
+                "The external installer will prepare the archive, close T3EX, save a backup and restart the app."
+              ),
+              h(
+                "dl",
+                { className: "t3o-confirm-paths" },
+                h("dt", null, "Archive to replace"),
+                h("dd", null, confirmation.archive),
+                confirmation.restoreSource && h("dt", null, "Restore from"),
+                confirmation.restoreSource && h("dd", null, confirmation.restoreSource),
+                h("dt", null, "Backup to create"),
+                h("dd", null, confirmation.backup),
+                confirmation.metadataBackup && h("dt", null, "Metadata backup"),
+                confirmation.metadataBackup && h("dd", null, confirmation.metadataBackup)
+              )
+            ),
+        h(
+          "div",
+          { className: "t3o-setup-actions" },
+          h("button", { type: "button", onClick: () => setConfirmation(null) }, "Cancel"),
+          h(
+            "button",
+            { type: "button", disabled: !confirmation.token, onClick: () => fix(confirmation) },
+            "Confirm and restart"
+          )
+        )
       )
-    )
   );
 }
 

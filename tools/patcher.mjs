@@ -111,20 +111,45 @@ export async function stageHookArchive({ archive, stage, patch }) {
   }
 }
 
-function prepareInWorker(input) {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(
-      `
-      const { parentPort, workerData } = require("node:worker_threads");
-      import(workerData.module).then(m => m.stageHookArchive(workerData.input)).then(
-        result => parentPort.postMessage({result}), error => parentPort.postMessage({error:error.message}));
-    `,
-      { eval: true, workerData: { module: import.meta.url, input } }
-    );
-    worker.once("message", ({ result, error }) => (error ? reject(new Error(error)) : resolve(result)));
-    worker.once("error", reject);
-    worker.once("exit", (code) => reject(new Error("Archive staging stopped with exit code " + code + ".")));
-  });
+export async function prepareExternalArchive(planFile) {
+  const job = await readJson(planFile);
+  if (!job || (await readJson(job.activePlan))?.token !== job.token)
+    throw new Error("This installer attempt was superseded.");
+  const patch = HOOK_PATCH;
+  let hashes;
+  if (job.operation === "restore") {
+    if (
+      sha256(await readHookTarget(job.archive, patch.key)) !== patch.after ||
+      sha256(await readHookTarget(job.restoreSource, patch.key)) !== patch.before
+    ) {
+      throw new Error("The installed hook or pre-hook backup changed. Restore was stopped.");
+    }
+    const originalHash = await archiveHash(job.archive);
+    const expected = await archiveHash(job.restoreSource);
+    if (job.restoreHash && expected !== job.restoreHash) throw new Error("The pre-hook backup failed verification.");
+    if (!job.restoreHash) {
+      // Historical backups have no recorded archive digest. Check every other entry
+      // against the live archive before trusting the replacement.
+      const installed = readAsar(job.archive);
+      const saved = readAsar(job.restoreSource);
+      if (
+        installed.files.size !== saved.files.size ||
+        [...installed.files.keys()].some(
+          (key) => !saved.files.has(key) || (key !== patch.key && !installed.read(key).equals(saved.read(key)))
+        )
+      ) {
+        throw new Error("The historical backup differs outside the hook module.");
+      }
+    }
+    await fsp.copyFile(job.restoreSource, job.stage, fs.constants.COPYFILE_EXCL);
+    const stagedHash = await archiveHash(job.stage);
+    if (stagedHash !== expected || (await archiveHash(job.archive)) !== originalHash)
+      throw new Error("The archive changed during restore preparation.");
+    hashes = { originalHash, stagedHash, headerHash: sha256(readAsar(job.stage).headerJson) };
+  } else {
+    hashes = await stageHookArchive({ archive: job.archive, stage: job.stage, patch });
+  }
+  await writeJson(planFile, { ...job, ...hashes });
 }
 
 function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
@@ -132,6 +157,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
   const statusPath = path.join(t3x.dataDir, "hook-install-status.json");
   const logPath = path.join(t3x.dataDir, "hook-installer.log");
   let active;
+  let pending;
   let finishing;
   async function localEnvironment(scope) {
     const parent = path.resolve(t3x.dataDir, "../../..");
@@ -249,10 +275,22 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
   }
 
   async function resume() {
-    if (t3x.delegation?.version !== 1) return;
     finishing ??= (async () => {
       const [job, previous] = await Promise.all([readJson(planPath), readJson(statusPath)]);
       if (previous?.state !== "installed" || !job) return;
+      if (job.operation === "restore") {
+        if (!t3x.delegation && sha256(await readHookTarget(job.archive, patch.key)) === patch.before) {
+          await writeJson(statusPath, { state: "ready", step: "complete", message: "Stock T3EX archive restored." });
+        } else {
+          await writeJson(statusPath, {
+            state: "error",
+            step: "verify",
+            message: "T3EX did not load the restored archive.",
+          });
+        }
+        return;
+      }
+      if (t3x.delegation?.version !== 1) return;
       try {
         await t3x.delegation.update({ ...job.scope, policy: job.policy });
         await writeJson(statusPath, {
@@ -289,7 +327,14 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     if (active) return { state: "scheduled", step: "prepare", message: "Preparing the patch archive." };
     if (t3x.delegation?.version === 1) {
       if (previous?.state === "error" && previous.canSync) return previous;
-      return { state: "ready", step: previous?.step, message: "Backend hook is available." };
+      const info = await identifyInstall();
+      const restoration = info.digest === patch.after && (await restoreBackup(info));
+      return {
+        state: "ready",
+        step: previous?.step,
+        canRestore: Boolean(restoration),
+        message: "Backend hook is available.",
+      };
     }
     const info = await identifyInstall();
     if (info.digest === patch.after)
@@ -303,20 +348,76 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       return { state: "error", message: "The restarted backend did not load the installed hook." };
     return previous?.state === "error"
       ? { ...previous, canInstall: true }
-      : { state: "installable", canInstall: true, message: "Patch required." };
+      : {
+          state: "installable",
+          canInstall: true,
+          step: previous?.step,
+          message: previous?.message === "Stock T3EX archive restored." ? previous.message : "Patch required.",
+        };
   }
 
-  async function install({ scope, policy }) {
-    if (active) throw new Error("An installation is already running.");
-    const previous = await status(scope);
-    if (!previous.canInstall || active) throw new Error(previous.message);
+  async function restoreBackup(info) {
+    const prior = await readJson(planPath);
+    const base = info.bundle ? info.bundle + ".app-asar" : info.archive;
+    const prefix = path.basename(base) + ".t3-orchestrator-";
+    const folder = path.dirname(base);
+    const entries = await fsp.readdir(folder, { withFileTypes: true });
+    for (const entry of entries
+      .filter((e) => e.isFile() && e.name.startsWith(prefix) && e.name.endsWith(".backup"))
+      .reverse()) {
+      const candidate = path.join(folder, entry.name);
+      try {
+        if (sha256(await readHookTarget(candidate, patch.key)) === patch.before) {
+          return { source: candidate, hash: prior?.backup === candidate ? prior.originalHash : null };
+        }
+      } catch (error) {
+        if (!["ENOENT", "EACCES"].includes(error.code)) t3x.log(error.message);
+      }
+    }
+    return null;
+  }
+
+  async function preview({ scope, operation }) {
+    await localEnvironment(scope);
+    if (operation !== "install" && operation !== "restore") throw new Error("Unknown archive operation.");
+    const info = await identifyInstall();
+    const expected = operation === "restore" ? patch.after : patch.before;
+    if (info.digest !== expected) throw new Error("The installed T3EX archive does not match this operation.");
+    const restoration = operation === "restore" ? await restoreBackup(info) : null;
+    if (operation === "restore" && !restoration) throw new Error("No verified pre-hook backup is available.");
+    const token = ".t3-orchestrator-" + randomUUID();
+    const base = info.bundle ? info.bundle + ".app-asar" : info.archive;
+    const backup = base + token + ".backup";
+    const details = { token, scope, operation, info, restoration, backup, createdAt: Date.now() };
+    pending = details;
+    return {
+      token,
+      archive: info.archive,
+      backup,
+      restoreSource: restoration?.source,
+      metadataBackup: info.plist ? backup + ".plist" : null,
+    };
+  }
+
+  async function install({ scope, policy, token }) {
+    if (active) throw new Error("An archive operation is already running.");
+    await localEnvironment(scope);
+    const approved = pending;
+    if (
+      !approved ||
+      approved.token !== token ||
+      Date.now() - approved.createdAt > 300000 ||
+      JSON.stringify(approved.scope) !== JSON.stringify(scope)
+    )
+      throw new Error("Check and confirm the archive operation again.");
+    pending = null;
     const run = (async () => {
       const info = await identifyInstall();
-      if (info.digest !== patch.before) throw new Error("The backend changed after the check. Check setup again.");
-      const suffix = ".t3-orchestrator-" + randomUUID();
-      const artifactBase = info.bundle ? info.bundle + ".app-asar" : info.archive;
-      const stage = artifactBase + suffix + ".pending";
-      const backup = artifactBase + suffix + ".backup";
+      if (info.archive !== approved.info.archive || info.digest !== approved.info.digest)
+        throw new Error("The backend changed after confirmation.");
+      const suffix = approved.token;
+      const backup = approved.backup;
+      const stage = backup.slice(0, -".backup".length) + ".pending";
       const helper = path.join(t3x.dataDir, "install-hook.ps1");
       const launcher = path.join(t3x.dataDir, "launch-hook.ps1");
       const launchPlan = path.join(t3x.dataDir, "install" + suffix + ".json");
@@ -328,11 +429,6 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
           step,
           message: "Preparing and verifying the patch archive.",
         });
-        const { originalHash, stagedHash, headerHash } = await prepareInWorker({
-          archive: info.archive,
-          stage,
-          patch,
-        });
         if (process.platform === "win32") {
           await fsp.writeFile(helper, helperScript, "utf8");
           await fsp.writeFile(launcher, launcherScript, "utf8");
@@ -343,15 +439,21 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
           ...info,
           stage,
           backup,
-          originalHash,
-          stagedHash,
-          headerHash,
+          operation: approved.operation,
+          restoreSource: approved.restoration?.source,
+          restoreHash: approved.restoration?.hash,
+          moduleUrl: import.meta.url,
+          prepareFile: path.join(t3x.dataDir, "prepare-hook.cjs"),
           status: statusPath,
           backendPid: process.pid,
           startedAt: Date.now(),
           scope,
           policy,
         };
+        await fsp.writeFile(
+          job.prepareFile,
+          "const p=process.argv[2];const j=require(p);import(j.moduleUrl).then(m=>m.prepareExternalArchive(p)).catch(e=>{console.error(e.message);process.exitCode=1;});"
+        );
         await writeJson(planPath, job);
         await writeJson(launchPlan, job);
         step = "launch";
@@ -433,5 +535,5 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     if (previous?.canSync) await writeJson(statusPath, { state: "ready", message: "Preset applied." });
   }
 
-  return { status, install, resume, applied };
+  return { status, preview, install, resume, applied };
 }
