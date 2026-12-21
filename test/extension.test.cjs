@@ -13,6 +13,7 @@ const output = [
   "rejectionDelay",
   "selectionFor",
   "recordedEffort",
+  "subagentEffort",
   "fallbackLabel",
   "presets",
   "modes",
@@ -42,6 +43,7 @@ const {
   rejectionDelay,
   selectionFor,
   recordedEffort,
+  subagentEffort,
   fallbackLabel,
   presets,
   modes,
@@ -602,4 +604,18 @@ test("detail labels use recorded effort and never infer missing effort", () => {
   assert.equal(recordedEffort(undefined), null);
   assert.equal(fallbackLabel(presets["codex-only"].lanes.build[0], catalog), "Codex Fallback");
   assert.equal(fallbackLabel(presets["deepseek-opencode-only"].lanes.build[0], catalog), "DeepSeek Fallback");
+});
+
+test("subagent effort prefers the launch record and only uses matching child options", () => {
+  const launch = { instanceId: "codex", model: "gpt-6.2-sol" };
+  const child = { ...launch, options: [{ id: "reasoningEffort", value: "high" }] };
+  const row = { childShell: { modelSelection: child } };
+  assert.equal(subagentEffort({ modelSelection: launch }, row), "High");
+  assert.equal(
+    subagentEffort({ modelSelection: { ...launch, options: [{ id: "reasoningEffort", value: "medium" }] } }, row),
+    "Medium"
+  );
+  assert.equal(subagentEffort({ modelSelection: launch, model: "gpt-6.3-astra" }, row), null);
+  assert.equal(subagentEffort({ modelSelection: launch, providerInstanceId: "opencode" }, row), null);
+  assert.equal(subagentEffort({ modelSelection: launch }), null);
 });

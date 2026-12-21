@@ -252,17 +252,35 @@ function recordedEffort(selection) {
   return typeof value === "string" && !["auto", "default", "t3:default"].includes(value) ? choiceLabel(value) : null;
 }
 
+function subagentEffort(subagent, row) {
+  const launch = subagent.modelSelection;
+  const child = subagent.childThread?.modelSelection ?? row?.childShell?.modelSelection;
+  const model = subagent.model ?? launch?.model ?? child?.model;
+  const instance = subagent.providerInstanceId ?? launch?.instanceId ?? child?.instanceId;
+  // Prefer the launch record. A matching child can fill in missing launch options.
+  for (const selection of [launch, row?.rawSubagent?.modelSelection, child]) {
+    if (!selection || selection.model !== model || selection.instanceId !== instance) continue;
+    const effort = recordedEffort(selection);
+    if (effort) return effort;
+  }
+  return null;
+}
+
 // The pinned T3 renderer does not expose tooltip slots. Read the native tooltip
 // component's props so identical thread titles cannot mix up recorded selections.
 function detailProps(element) {
   const key = Object.keys(element).find((key) => key.startsWith("__reactFiber$"));
+  let detail;
   for (let fiber = element[key]; fiber; fiber = fiber.return) {
     const kind = fiber.type?.name;
     if (kind !== "sY" && kind !== "cf" && kind !== "sw") continue;
     const props = fiber.memoizedProps;
-    if (props) return { kind, props };
+    if (!props) continue;
+    detail ??= { kind, props };
+    if (kind === "sw") detail.row = props.row;
+    if (kind === "sw" || kind === "sY") break;
   }
-  return null;
+  return detail;
 }
 
 function updateEffortDetails(display) {
@@ -300,11 +318,7 @@ function updateEffortDetails(display) {
     }
 
     const child = isRow ? props.row?.subagent ?? props.row?.rawSubagent : props;
-    const recorded =
-      child?.modelSelection ?? (isRow ? props.row?.childShell?.modelSelection : child?.childThread?.modelSelection);
-    const selection = isSession ? props.thread?.modelSelection : recorded;
-    const nativeModel = child?.model;
-    const instance = child?.providerInstanceId;
+    const selection = isSession ? props.thread?.modelSelection : null;
     const nativeEffort =
       isSession || isRow
         ? null
@@ -320,11 +334,7 @@ function updateEffortDetails(display) {
     }
     if (display[isSession ? "session" : "subagent"] === false) continue;
     if (isSession && props.modelInstanceId !== selection?.instanceId) continue;
-    const matchesSelection =
-      (!instance || instance === selection?.instanceId) && (!nativeModel || nativeModel === selection?.model);
-    const effort =
-      (isSession || matchesSelection ? recordedEffort(selection) : null) ??
-      (kind === "cf" ? "Effort unavailable" : null);
+    const effort = isSession ? recordedEffort(selection) : child && subagentEffort(child, data.row);
     if (!effort) continue;
     const badge = element.querySelector(".t3o-recorded-effort") ?? document.createElement("span");
     badge.className = "t3o-recorded-effort";
