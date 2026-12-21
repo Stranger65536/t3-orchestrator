@@ -1,9 +1,10 @@
 export function activate(t3x) {
   const patcher = hookPatcher(t3x, HOOK_PATCH, HOOK_HELPER, HOOK_LAUNCHER, HOOK_POSIX);
   void patcher.resume().catch((error) => t3x.log(error.message));
-  t3x.handle("delegation.status", (scope) => {
+  t3x.handle("delegation.status", async (scope) => {
     if (!t3x.delegation) return { version: 0 };
-    return t3x.delegation.status(scope);
+    const status = await t3x.delegation.status(scope);
+    return { ...status, compatible: !status.remote && await patcher.compatible() };
   });
   t3x.handle("delegation.apply", async (scope) => {
     if (!t3x.delegation) throw new Error("Install the routing hook from Orchestrator Settings.");

@@ -78,6 +78,7 @@ function defaultTarget(instanceId, model) {
 
 function validatePreset(label, lanes, current, id, catalog) {
   const name = label.trim();
+  if (name.toLowerCase() === "default") throw new Error("Default is reserved for native selection.");
   if (!name || name.length > 60) throw new Error("Enter a preset name between 1 and 60 characters.");
   if (
     Object.entries(current).some(([key, value]) => key !== id && value.label.toLowerCase() === name.toLowerCase())
@@ -710,7 +711,7 @@ function DelegationSettings() {
   function request() {
     return {
       scope: delegationScope(chat),
-      policy: delegationPolicy(Object.hasOwn(configs, saved.preset) ? saved.preset : "default", configs),
+      policy: delegationPolicy(threadPreset(saved, configs).id, configs),
     };
   }
 
@@ -730,7 +731,7 @@ function DelegationSettings() {
       };
     if (patch.state === "installable" && patch.canInstall)
       return { kind: "pending", action: "install", message: patch.message };
-    if (status.version === 1) {
+    if (readyHook(status)) {
       const verified = await host.server.call("delegation.status", scope);
       return JSON.stringify(verified.policy) === JSON.stringify(policy)
         ? {
@@ -904,14 +905,16 @@ function PresetSettings({ ui } = {}) {
     setBusy(true);
     setNotice("");
     try {
+      const keys = (await savedThreadKeys()).filter((key) => host.storage.get(key, {}).preset === id);
       if (
-        !(await host.confirm(`Remove “${entry.label}”?\nThreads using this preset will need a new selection.`, {
+        !(await host.confirm(`Remove “${entry.label}”?\nAll threads using this preset will return to Default and clear their routing policy. Saved threads found: ${keys.length}.`, {
           variant: "destructive",
         }))
       )
         return;
       const latest = host.storage.get(presetStorageKey, presets);
       if (latest[id] !== entry) throw new Error("This preset changed. Reopen it before removing.");
+      await clearPresetThreads(id, keys);
       const remaining = { ...latest };
       delete remaining[id];
       await host.storage.set(presetStorageKey, remaining);
@@ -965,7 +968,7 @@ function PresetSettings({ ui } = {}) {
             "remove",
             (e) => {
               e.preventDefault();
-              remove(id, entry);
+              return remove(id, entry);
             },
             busy || Boolean(draft)
           ),

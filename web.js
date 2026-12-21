@@ -11,6 +11,57 @@ function loadBridge() {
 
 const presetSyncs = new Map();
 
+function threadPreset(saved, configs) {
+  const id = saved.preset ?? "default";
+  if (id !== "default" && !Object.hasOwn(configs, id))
+    return { id: "default", missing: true, explicit: false };
+  return { id, explicit: saved.presetExplicit === true };
+}
+
+function readyHook(status) {
+  return !status.remote && status.version === 1 && status.compatible === true;
+}
+
+async function verifyPolicy(scope, policy) {
+  const status = await host.server.call("delegation.status", scope);
+  if ((policy && !readyHook(status)) || JSON.stringify(status.policy ?? null) !== JSON.stringify(policy))
+    throw new Error("Could not verify preset enforcement. Open Orchestrator Settings.");
+}
+
+// T3EX 0.1.17 exposes per-key subscriptions but no enumeration. Only discover
+// our own legacy thread keys here. All writes still go through host.storage.
+async function savedThreadKeys() {
+  const prefix = "ext:t3-orchestrator:thread:";
+  if (typeof indexedDB === "undefined") return [];
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("t3x", 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      try {
+        const keys = db.transaction("kv").objectStore("kv").getAllKeys(IDBKeyRange.bound(prefix, prefix + "\uffff"));
+        keys.onsuccess = () => resolve(keys.result.map((k) => k.slice("ext:t3-orchestrator:".length)));
+        keys.onerror = () => reject(keys.error);
+      } catch (error) {
+        reject(error);
+      } finally {
+        db.close();
+      }
+    };
+  });
+}
+
+async function clearPresetThreads(id, keys) {
+  for (const key of keys) {
+    const saved = host.storage.get(key, {});
+    if (saved.preset !== id) continue;
+    const threadKey = key.slice("thread:".length);
+    const environmentId = threadKey.split(":")[0];
+    await host.storage.set(key, { ...saved, preset: "default", presetExplicit: true });
+    await reconcileThreadPreset({ threadKey, environmentId });
+  }
+}
+
 function reconcileThreadPreset(chat) {
   const key = "thread:" + chat.threadKey;
   const scope = delegationScope(chat);
@@ -21,8 +72,13 @@ function reconcileThreadPreset(chat) {
       const backend = await host.server.call("delegation.status", scope);
       const configs = host.storage.get(presetStorageKey, presets);
       let current = host.storage.get(key, {});
-      const explicitDefault = current.preset === "default" && current.presetExplicit === true;
-      let id = current.preset ?? "default";
+      const choice = threadPreset(current, configs);
+      let id = choice.id;
+      const explicitDefault = id === "default" && (choice.explicit || choice.missing);
+      if (choice.missing) {
+        current = { ...current, preset: "default", presetExplicit: true };
+        await host.storage.set(key, current);
+      }
       if (id === "default" && !explicitDefault && backend.policy) {
         const encoded = JSON.stringify(backend.policy);
         id = Object.keys(configs).find(
@@ -37,13 +93,14 @@ function reconcileThreadPreset(chat) {
       }
       const policy = delegationPolicy(id, configs);
       if (backend.remote && policy) throw new Error("Preset enforcement is unavailable for this remote thread.");
-      if (backend.version !== 1 && policy) throw new Error("Update T3EX to enforce this preset on delegated tasks.");
+      if (policy && !readyHook(backend)) throw new Error("Repair preset enforcement in Orchestrator Settings before sending.");
       if (
         backend.version === 1 &&
         JSON.stringify(backend.policy) !== JSON.stringify(policy) &&
         (policy || explicitDefault)
       ) {
         await host.server.call("delegation.apply", { ...scope, policy });
+        await verifyPolicy(scope, policy);
       }
       return { ...current, preset: id };
     });
@@ -67,7 +124,7 @@ function ThreadControls({
   const saved = host.storage.use(key, {});
   const all = host.storage.use(presetStorageKey, presets);
   const role = selectedRole(saved, thread);
-  const preset = Object.hasOwn(all, saved.preset) ? saved.preset : "default";
+  const preset = threadPreset(saved, all).id;
   const [status, setStatus] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const pending = React.useRef(null);
@@ -130,8 +187,9 @@ function ThreadControls({
     return bridge.subscribeDraft(() => {
       const next = read(),
         old = previous;
+      if (!next) return; // Native release clears the draft but retains the effective selection.
       previous = next;
-      if (!own.current && old && next && modelKey(old) !== modelKey(next) && !pending.current)
+      if (!own.current && (!old || modelKey(old) !== modelKey(next)) && !pending.current)
         void save({ preset: "default" });
     });
   }, [preset, chat.threadKey]);
@@ -320,6 +378,7 @@ function routeNotice(selection, fallback) {
     selection.model,
     effort && "Effort: " + effort,
     typeof variant === "string" &&
+      !effortOrder.includes(variant) &&
       !["", "auto", "default", "t3:default"].includes(variant) &&
       "Variant: " + choiceLabel(variant),
     fallback && "Primary unavailable",
@@ -464,7 +523,7 @@ function ComposerControls(chat) {
       .then(() => host.server.call("delegation.status", delegationScope(chat)))
       .then(
         (status) => {
-          if (alive) setNeedsHook(!status.remote && status.version !== 1);
+          if (alive) setNeedsHook(!status.remote && !readyHook(status));
         },
         () => {
           if (alive) setNeedsHook(true);

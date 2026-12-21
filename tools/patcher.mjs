@@ -518,5 +518,17 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     if (previous?.canSync) await writeJson(statusPath, { state: "ready", message: "Preset applied." });
   }
 
-  return { status, install, resume, applied };
+  let verified;
+  async function compatible() {
+    try {
+      verified ??= identifyInstall().then((info) => info.digest === patch.after);
+      const ok = await verified;
+      if (!ok) verified = null;
+      return ok;
+    } catch {
+      verified = null;
+      return false;
+    }
+  }
+  return { status, install, resume, applied, compatible };
 }

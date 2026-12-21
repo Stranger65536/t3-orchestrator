@@ -549,7 +549,7 @@ test("send hook retains native selection in Default and resolves an explicit rou
       async call(name, scope) {
         assert.equal(scope.environmentId, "env");
         assert.equal(scope.threadId, "thread");
-        if (name === "delegation.status") return { version: 1, policy: applied };
+        if (name === "delegation.status") return { version: 1, compatible: true, policy: applied };
         assert.equal(name, "delegation.apply");
         applied = scope.policy;
       },
@@ -589,7 +589,7 @@ test("send hook retains native selection in Default and resolves an explicit rou
   assert.equal(applied.label, "Codex only");
   saved = { role: "builder", preset: "deepseek-opencode-only" };
   await route({ instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash-1214", options: [] });
-  assert.match(statusNotes.at(-1), /Effort: Max · Variant: Max$/);
+  assert.match(statusNotes.at(-1), /Effort: Max$/);
   saved = { role: "builder" };
   await route({ instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash-1214", options: [] });
   assert.equal(saved.preset, "deepseek-opencode-only");
