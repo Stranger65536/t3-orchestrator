@@ -4,7 +4,7 @@ A T3 Code Extensions (T3EX) plugin for selecting a role and model preset per thr
 
 ## Install
 
-In stock T3EX, open **Settings → Extensions → Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.9.1.zip`. Approve UI and T3 internals access. No companion or background module is required. If upgrading from 0.8, quit the companion and start stock T3EX first. The composer integration depends on the asset names and command interface in T3 Code 0.1.17.
+In stock T3EX, open **Settings → Extensions → Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.9.2.zip`. Approve UI and T3 internals access. No companion or background module is required. If upgrading from 0.8, quit the companion and start stock T3EX first. The composer integration depends on the asset names and command interface in T3 Code 0.1.17.
 
 ## Send a message
 
@@ -27,7 +27,7 @@ The first available exact match wins. Exhausted usage windows respect model and 
 
 Automatic resubmission requires an explicit pre-acceptance rejection with no run ID and a recognized quota, availability or model-access code. Accepted or uncertain sends are never replayed. A later usage error can affect the next turn. Content and safety refusals do not trigger retries.
 
-Two switches in extension settings control effort labels in session and subagent details. Both start enabled. The labels use recorded model options when present.
+Two switches in extension settings control effort labels in session and subagent details. Both start enabled. Subagent details show Effort unavailable when T3 never recorded a level. A speed label such as Fast stays separate from reasoning effort.
 
 The active thread shows its role next to its title. The Subagents panel recognizes role prefixes such as `[Librarian]` on child titles.
 
@@ -36,7 +36,7 @@ The active thread shows its role next to its title. The Subagents panel recogniz
 ```powershell
 npm test
 New-Item -ItemType Directory -Force dist | Out-Null
-Compress-Archive -LiteralPath @('plugin.json', 'routing.js', 'composer.js', 'menus.js', 'settings.js', 'web.js', 'styles.css') -DestinationPath 'dist/t3-orchestrator-0.9.1.zip' -Force
+Compress-Archive -LiteralPath @('plugin.json', 'routing.js', 'composer.js', 'menus.js', 'settings.js', 'web.js', 'styles.css') -DestinationPath 'dist/t3-orchestrator-0.9.2.zip' -Force
 ```
 
 Tag each release commit with an annotated `v<version>` tag matching `plugin.json`.

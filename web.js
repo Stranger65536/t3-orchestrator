@@ -254,11 +254,11 @@ function recordedEffort(selection) {
 
 // The pinned T3 renderer does not expose tooltip slots. Read the native tooltip
 // component's props so identical thread titles cannot mix up recorded selections.
-function tooltipProps(element) {
+function detailProps(element) {
   const key = Object.keys(element).find((key) => key.startsWith("__reactFiber$"));
   for (let fiber = element[key]; fiber; fiber = fiber.return) {
     const kind = fiber.type?.name;
-    if (kind !== "sY" && kind !== "cf") continue;
+    if (kind !== "sY" && kind !== "cf" && kind !== "sw") continue;
     const props = fiber.memoizedProps;
     if (props) return { kind, props };
   }
@@ -268,12 +268,13 @@ function tooltipProps(element) {
 function updateEffortDetails(display) {
   const current = new Set();
   for (const element of document.querySelectorAll(
-    'div.min-w-0.truncate[class~="text-foreground/75"], span.min-w-0.truncate'
+    'div.min-w-0.truncate[class~="text-foreground/75"], span.min-w-0.truncate, [data-subagent-panel-row] span.shrink-0'
   )) {
-    const data = tooltipProps(element);
+    const data = detailProps(element);
     if (!data) continue;
     const { kind, props } = data;
     const isSession = kind === "sY";
+    const isRow = kind === "sw";
     if (isSession) {
       if (element.tagName !== "DIV" || !props.modelLabel) continue;
       const modelLabel =
@@ -281,6 +282,16 @@ function updateEffortDetails(display) {
           ? props.modelLabel + " · " + props.providerEntry.displayName
           : props.modelLabel;
       if (element.firstChild?.nodeValue !== modelLabel) continue;
+    } else if (isRow) {
+      // The native model cell is the first item in the clipped metadata row.
+      if (
+        !element.matches("span.shrink-0") ||
+        element.classList.length !== 1 ||
+        element.parentElement.firstElementChild !== element ||
+        !element.parentElement.matches(".overflow-hidden.text-2xs.text-muted-foreground") ||
+        !element.firstChild?.nodeValue?.trim()
+      )
+        continue;
     } else if (
       element.tagName !== "SPAN" ||
       !element.parentElement.matches('.inline-flex.min-w-0.items-center[class~="text-foreground/75"]')
@@ -288,14 +299,18 @@ function updateEffortDetails(display) {
       continue;
     }
 
-    const selection = isSession
-      ? props.thread?.modelSelection
-      : props.modelSelection ?? (props.origin === "app_owned" ? props.childThread?.modelSelection : null);
-    const nativeEffort = isSession
-      ? null
-      : [...element.parentElement.children].find(
-          (node) => node !== element && node.matches(".inline-flex.shrink-0") && node.textContent.trim()
-        );
+    const child = isRow ? props.row?.subagent ?? props.row?.rawSubagent : props;
+    const recorded =
+      child?.modelSelection ?? (isRow ? props.row?.childShell?.modelSelection : child?.childThread?.modelSelection);
+    const selection = isSession ? props.thread?.modelSelection : recorded;
+    const nativeModel = child?.model;
+    const instance = child?.providerInstanceId;
+    const nativeEffort =
+      isSession || isRow
+        ? null
+        : [...element.parentElement.children].find(
+            (node) => node !== element && node.matches(".inline-flex.shrink-0") && node.textContent.trim()
+          );
     if (nativeEffort) {
       if (display.subagent === false) {
         current.add(nativeEffort);
@@ -305,12 +320,11 @@ function updateEffortDetails(display) {
     }
     if (display[isSession ? "session" : "subagent"] === false) continue;
     if (isSession && props.modelInstanceId !== selection?.instanceId) continue;
-    if (
-      !isSession &&
-      (props.providerInstanceId !== selection?.instanceId || (props.model && props.model !== selection?.model))
-    )
-      continue;
-    const effort = recordedEffort(selection);
+    const matchesSelection =
+      (!instance || instance === selection?.instanceId) && (!nativeModel || nativeModel === selection?.model);
+    const effort =
+      (isSession || matchesSelection ? recordedEffort(selection) : null) ??
+      (kind === "cf" ? "Effort unavailable" : null);
     if (!effort) continue;
     const badge = element.querySelector(".t3o-recorded-effort") ?? document.createElement("span");
     badge.className = "t3o-recorded-effort";
