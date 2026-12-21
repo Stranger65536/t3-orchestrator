@@ -4,13 +4,13 @@ A T3 Code Extensions (T3EX) plugin for selecting a role and model preset per thr
 
 ## Install
 
-In stock T3EX, open **Settings → Extensions → Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.11.4.zip`. Approve UI, T3 internals and background access. The ZIP includes the extension background module and the in-place patch for recognized T3EX 0.1.17 backends on Windows x64, Linux x64 or arm64, and macOS. The archive must match a supported fingerprint. If upgrading from 0.8, quit the companion and start stock T3EX first. The composer integration depends on the asset names and command interface in T3 Code 0.1.17.
+In stock T3EX, open **Settings → Extensions → Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.11.5.zip`. Approve UI, T3 internals and background access. The ZIP includes the extension background module and the in-place patch for recognized T3EX 0.1.17 backends on Windows x64, Linux x64 or arm64, and macOS. The archive must match a supported fingerprint. If upgrading from 0.8, quit the companion and start stock T3EX first. The composer integration depends on the asset names and command interface in T3 Code 0.1.17.
 
 ## Send a message
 
 Select a role and preset next to Attach. A named preset updates the native composer model, effort and variants for that role. **Default** keeps your model. Selecting a different model manually returns the thread to Default. Send normally. T3 applies the model to the session on send. Provider changes can require confirmation. Slash commands, idle compaction and manual continuation bypass the send hook.
 
-Roles select a model group and native plan or default interaction mode. Stock T3EX has no private channel for specialist instructions. The extension leaves messages and attachments untouched. Before sending with a named preset, it synchronizes role chains to the local T3EX backend. T3 delegate_task requires a configured [Role] prefix and replaces requested model options with the preset route. Provider-native subagents are outside T3’s dispatcher.
+Roles select a model group and native plan or default interaction mode. Stock T3EX has no private channel for specialist instructions. The extension leaves messages and attachments untouched. Choosing or reopening a named preset synchronizes its role chains to the local T3EX backend. On reopen, an existing backend policy can recover a missing matching local preset. Selecting Default explicitly clears that policy. T3 delegate_task requires a configured [Role] prefix and replaces requested model options with the preset route. Provider-native subagents are outside T3’s dispatcher.
 
 | Preset | Orchestrator and Quick | Builder and Test Engineer | Plan, Oracle, and review | Explorer | Librarian |
 |---|---|---|---|---|---|
@@ -42,7 +42,7 @@ The active thread shows its role next to its title. The Subagents panel recogniz
 ```powershell
 npm test
 node tools/build-package.cjs
-Compress-Archive -Path 'dist/package/*' -DestinationPath 'dist/t3-orchestrator-0.11.4.zip' -Force
+Compress-Archive -Path 'dist/package/*' -DestinationPath 'dist/t3-orchestrator-0.11.5.zip' -Force
 ```
 
 The packaging script reads the pinned original T3 Code archive and the supported unpatched T3EX archive. If T3EX has already been patched, pass its verified rollback archive as the script’s first argument.

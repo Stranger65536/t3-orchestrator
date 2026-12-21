@@ -9,6 +9,52 @@ function loadBridge() {
   return bridgePromise;
 }
 
+const presetSyncs = new Map();
+
+function reconcileThreadPreset(chat) {
+  const key = "thread:" + chat.threadKey;
+  const scope = delegationScope(chat);
+  const previous = presetSyncs.get(key) ?? Promise.resolve();
+  const operation = previous
+    .catch(() => {})
+    .then(async () => {
+      const backend = await host.server.call("delegation.status", scope);
+      const configs = host.storage.get(presetStorageKey, presets);
+      let current = host.storage.get(key, {});
+      const explicitDefault = current.preset === "default" && current.presetExplicit === true;
+      let id = current.preset ?? "default";
+      if (id === "default" && !explicitDefault && backend.policy) {
+        const encoded = JSON.stringify(backend.policy);
+        id = Object.keys(configs).find(
+          (candidate) => JSON.stringify(delegationPolicy(candidate, configs)) === encoded
+        );
+        if (!id)
+          throw new Error(
+            "The saved backend preset is missing from Settings. Restore it or select an explicit preset."
+          );
+        current = { ...current, preset: id };
+        await host.storage.set(key, current);
+      }
+      const policy = delegationPolicy(id, configs);
+      if (backend.remote && policy) throw new Error("Preset enforcement is unavailable for this remote thread.");
+      if (backend.version !== 1 && policy) throw new Error("Update T3EX to enforce this preset on delegated tasks.");
+      if (
+        backend.version === 1 &&
+        JSON.stringify(backend.policy) !== JSON.stringify(policy) &&
+        (policy || explicitDefault)
+      ) {
+        await host.server.call("delegation.apply", { ...scope, policy });
+      }
+      return { ...current, preset: id };
+    });
+  presetSyncs.set(key, operation);
+  const cleanup = () => {
+    if (presetSyncs.get(key) === operation) presetSyncs.delete(key);
+  };
+  void operation.then(cleanup, cleanup);
+  return operation;
+}
+
 function ThreadControls({
   chat,
   bridge,
@@ -35,7 +81,9 @@ function ThreadControls({
   async function save(change) {
     try {
       setBusy(true);
-      pending.current = host.storage.set(key, { ...host.storage.get(key, {}), ...change });
+      const next = { ...host.storage.get(key, {}), ...change };
+      if (Object.hasOwn(change, "preset")) next.presetExplicit = true;
+      pending.current = host.storage.set(key, next);
       await pending.current;
       setStatus("");
     } catch (error) {
@@ -83,7 +131,7 @@ function ThreadControls({
       const next = read(),
         old = previous;
       previous = next;
-      if (!own.current && next && modelKey(old) !== modelKey(next) && !pending.current)
+      if (!own.current && old && next && modelKey(old) !== modelKey(next) && !pending.current)
         void save({ preset: "default" });
     });
   }, [preset, chat.threadKey]);
@@ -146,10 +194,8 @@ function ThreadControls({
       bridge.subscribeTurn(chat.threadKey, async (selection, failure, tried) => {
         try {
           await pending.current;
-          const current = host.storage.get(key, {});
-          const id = Object.hasOwn(host.storage.get(presetStorageKey, presets), current.preset)
-            ? current.preset
-            : "default";
+          const current = await reconcileThreadPreset(chat);
+          const id = current.preset;
           if (failure && id === "default") throw failure;
           if (failure && lastSent.current) {
             blocks.current.set(modelKey(lastSent.current), Date.now() + rejectionDelay(failure));
@@ -169,15 +215,6 @@ function ThreadControls({
           )
             throw new Error("Provider switch cancelled.");
           if (host.chat.last()?.threadKey !== chat.threadKey) throw new Error("Thread changed before sending.");
-          const policy = delegationPolicy(id, host.storage.get(presetStorageKey, presets));
-          const scope = delegationScope(chat);
-          const status = await host.server.call("delegation.status", scope);
-          if (status.remote && policy) throw new Error("Preset enforcement is unavailable for this remote thread.");
-          if (status.version !== 1 && policy)
-            throw new Error("Update T3EX to enforce this preset on delegated tasks.");
-          if (status.version === 1 && JSON.stringify(status.policy) !== JSON.stringify(policy)) {
-            await host.server.call("delegation.apply", { ...scope, policy });
-          }
           lastSent.current = route.modelSelection ?? selection;
           setStatus(note);
           return route;
@@ -282,10 +319,13 @@ function routeNotice(selection, fallback) {
     fallback,
     selection.model,
     effort && "Effort: " + effort,
-    typeof variant === "string" && !["", "auto", "default", "t3:default"].includes(variant) &&
+    typeof variant === "string" &&
+      !["", "auto", "default", "t3:default"].includes(variant) &&
       "Variant: " + choiceLabel(variant),
     fallback && "Primary unavailable",
-  ].filter(Boolean).join(" · ");
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function recordedEffort(selection) {
@@ -457,6 +497,22 @@ function ComposerControls(chat) {
     interactionMode: draft.interactionMode ?? shell?.interactionMode,
   };
   const saved = host.storage.use(`thread:${chat.threadKey ?? ""}`, {});
+  const configs = host.storage.use(presetStorageKey, presets);
+  React.useEffect(() => {
+    if (!active) return;
+    let disposed = false;
+    let timer;
+    function reconcile(attempt) {
+      void reconcileThreadPreset(chat).catch(() => {
+        if (!disposed && attempt < 3) timer = setTimeout(() => reconcile(attempt + 1), 500 * (attempt + 1));
+      });
+    }
+    reconcile(0);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+    };
+  }, [active, chat.threadKey, saved.preset, saved.presetExplicit, configs]);
   const role = selectedRole(saved, thread);
 
   React.useEffect(() => {

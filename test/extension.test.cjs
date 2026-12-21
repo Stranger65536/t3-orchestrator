@@ -532,7 +532,13 @@ test("send hook retains native selection in Default and resolves an explicit rou
     register() {},
     settings() {},
     h: () => null,
-    storage: { get, use: get },
+    storage: {
+      get,
+      use: get,
+      async set(key, value) {
+        saved = value;
+      },
+    },
     React: {
       useLayoutEffect: (fn) => fn(),
       useState: (v) => [v, (note) => statusNotes.push(note)],
@@ -578,10 +584,21 @@ test("send hook retains native selection in Default and resolves an explicit rou
     model: "gpt-6.2-sol",
     options: { reasoningEffort: "high", serviceTier: "priority" },
   });
+  applied = null; // Simulates a backend restart with no policy available.
+  await route(selection);
+  assert.equal(applied.label, "Codex only");
   saved = { role: "builder", preset: "deepseek-opencode-only" };
   await route({ instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash-1214", options: [] });
   assert.match(statusNotes.at(-1), /Effort: Max · Variant: Max$/);
+  saved = { role: "builder" };
+  await route({ instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash-1214", options: [] });
+  assert.equal(saved.preset, "deepseek-opencode-only");
+  assert.equal(applied.label, "DeepSeek 1214 via OpenCode");
   saved = { role: "builder", preset: "default" };
+  await route({ instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash-1214", options: [] });
+  assert.equal(saved.preset, "deepseek-opencode-only");
+  assert.equal(applied.label, "DeepSeek 1214 via OpenCode");
+  saved = { role: "builder", preset: "default", presetExplicit: true };
   await route(selection);
   assert.equal(applied, null);
 });

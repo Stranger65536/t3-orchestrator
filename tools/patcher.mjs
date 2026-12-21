@@ -290,11 +290,11 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       }
       if (t3x.delegation?.version !== 1) return;
       try {
-        await t3x.delegation.update({ ...job.scope, policy: job.policy });
+        if (job.policy) await t3x.delegation.update({ ...job.scope, policy: job.policy });
         await writeJson(statusPath, {
           state: "ready",
           step: "complete",
-          message: "Hook installed and preset applied.",
+          message: job.policy ? "Hook installed and preset applied." : "Hook installed.",
         });
       } catch (error) {
         await writeJson(statusPath, { state: "error", step: "verify", canSync: true, message: error.message });
