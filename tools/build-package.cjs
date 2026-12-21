@@ -46,6 +46,30 @@ if (sha256(current) === beforeHash) {
   // Once this machine is patched, use its verified rollback archive as the input.
   throw new Error("Pass the verified pre-patch T3EX server.asar backup as the first argument.");
 }
+
+const priorHash = "86ac9f5b72597331503d029f2cdaf731fe0b4bb998096fc87323a16f8de8a8ac";
+const existing = [
+  installed,
+  ...fs
+    .readdirSync(path.dirname(installed))
+    .filter((name) => /^server\.asar\.t3-orchestrator-.*\.backup$/.test(name))
+    .map((name) => path.join(path.dirname(installed), name)),
+];
+for (const file of existing) {
+  const previous = readAsar(file).read(key);
+  if (sha256(previous) !== priorHash) continue;
+  const text = previous.toString("utf8");
+  const anchor = "delegateTask:U(`OrchestratorMcpService.delegateTask`)";
+  const end = "taskStatus:U(`OrchestratorMcpService.taskStatus`)";
+  const section = (code) => code.slice(code.indexOf(anchor), code.indexOf(end, code.indexOf(anchor)));
+  const edits = [{ from: section(text), to: section(after) }];
+  assert.equal(
+    text.replace(edits[0].from, () => edits[0].to),
+    after
+  );
+  patch.upgrade = { before: priorHash, edits };
+  break;
+}
 const archiveSource = fs.readFileSync(path.join(host, "lib/asar.cjs"), "utf8");
 const helpers = archiveSource.slice(
   archiveSource.indexOf("const BLOCK_SIZE"),

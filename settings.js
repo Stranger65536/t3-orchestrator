@@ -728,6 +728,8 @@ function DelegationSettings() {
         action: patch.canInstall ? "install" : patch.canSync ? "sync" : undefined,
         canRestore: patch.canRestore,
       };
+    if (patch.state === "installable" && patch.canInstall)
+      return { kind: "pending", action: "install", message: patch.message };
     if (status.version === 1) {
       const verified = await host.server.call("delegation.status", scope);
       return JSON.stringify(verified.policy) === JSON.stringify(policy)
@@ -861,11 +863,7 @@ function DelegationSettings() {
         state.action === "install" ? "Install hook and restart" : "Fix routing"
       ),
       state.canRestore &&
-        h(
-          "button",
-          { type: "button", disabled: installing, onClick: () => fix("restore") },
-          "Restore stock archive"
-        )
+        h("button", { type: "button", disabled: installing, onClick: () => fix("restore") }, "Restore stock archive")
     )
   );
 }

@@ -84,9 +84,11 @@ export async function stageHookArchive({ archive, stage, patch }) {
   const originalHash = await archiveHash(archive);
   const asar = readAsar(archive);
   const original = asar.read(patch.key);
-  if (sha256(original) !== patch.before) throw new Error("This T3EX backend build is not supported by the patcher.");
+  const digest = sha256(original);
+  const edits = digest === patch.before ? patch.edits : digest === patch.upgrade?.before ? patch.upgrade.edits : null;
+  if (!edits) throw new Error("This T3EX backend build is not supported by the patcher.");
   let code = original.toString("utf8");
-  for (const edit of patch.edits) {
+  for (const edit of edits) {
     const at = code.indexOf(edit.from);
     if (at < 0 || code.indexOf(edit.from, at + edit.from.length) >= 0)
       throw new Error("A patch anchor did not match the installed backend.");
@@ -317,15 +319,16 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       }
     }
     const launchTimedOut = !previous?.workerStarted && Date.now() - job?.startedAt > 15000;
-    if (previous?.state === "scheduled" && (!active || checkingLaunch) &&
-        (interruptedWorker || launchTimedOut)) {
+    if (previous?.state === "scheduled" && (!active || checkingLaunch) && (interruptedWorker || launchTimedOut)) {
       const interrupted = {
         state: "error",
         step: previous.step ?? "launch",
-        message: previous.step === "confirm" ? "The installer window closed. Open the installer again." :
-          previous.workerStarted
-          ? "The installer stopped before completing this step. Retry installation."
-          : "The desktop did not open the installer window. Retry installation.",
+        message:
+          previous.step === "confirm"
+            ? "The installer window closed. Open the installer again."
+            : previous.workerStarted
+            ? "The installer stopped before completing this step. Retry installation."
+            : "The desktop did not open the installer window. Retry installation.",
       };
       await writeJson(statusPath, interrupted);
       return { ...interrupted, canInstall: job?.operation === "install", canRestore: job?.operation === "restore" };
@@ -336,6 +339,8 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     if (t3x.delegation?.version === 1) {
       if (previous?.state === "error" && previous.canSync) return previous;
       const info = await identifyInstall();
+      if (patch.upgrade && info.digest === patch.upgrade.before)
+        return { state: "installable", canInstall: true, message: "Resolver update required." };
       const restoration = info.digest === patch.after && (await restoreBackup(info));
       if (previous?.state === "error") return { ...previous, canRestore: Boolean(restoration) };
       return {
@@ -394,7 +399,8 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       if ((await status(scope, true)).state === "scheduled") throw new Error("An installer window is already open.");
       const info = await identifyInstall();
       const expected = operation === "restore" ? patch.after : patch.before;
-      if (info.digest !== expected) throw new Error("The installed T3EX archive does not match this operation.");
+      if (info.digest !== expected && !(operation === "install" && info.digest === patch.upgrade?.before))
+        throw new Error("The installed T3EX archive does not match this operation.");
       const restoration = operation === "restore" ? await restoreBackup(info) : null;
       if (operation === "restore" && !restoration) throw new Error("No verified pre-hook backup is available.");
       const suffix = ".t3-orchestrator-" + randomUUID();
