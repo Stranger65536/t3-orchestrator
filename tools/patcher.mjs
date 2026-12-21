@@ -3,7 +3,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
+import os from "node:os";
+import { spawn, execFileSync } from "node:child_process";
 import { Worker } from "node:worker_threads";
 
 // Electron treats .asar paths as virtual directories in its regular fs module.
@@ -96,14 +97,14 @@ export async function stageHookArchive({ archive, stage, patch }) {
   // Reserve a unique sibling of the archive on the same volume for atomic replacement.
   fs.closeSync(fs.openSync(stage, "wx", 0o600));
   try {
-    writeAsar(asar, new Map([[patch.key, patched]]), stage);
+    const headerHash = writeAsar(asar, new Map([[patch.key, patched]]), stage);
     if (
       sha256(await readHookTarget(stage, patch.key)) !== patch.after ||
       (await archiveHash(archive)) !== originalHash
     ) {
       throw new Error("The installed archive changed while preparing the hook.");
     }
-    return { originalHash, stagedHash: await archiveHash(stage) };
+    return { originalHash, stagedHash: await archiveHash(stage), headerHash };
   } catch (error) {
     await fsp.rm(stage, { force: true });
     throw error;
@@ -126,7 +127,7 @@ function prepareInWorker(input) {
   });
 }
 
-function hookPatcher(t3x, patch, helperScript, launcherScript) {
+function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
   const planPath = path.join(t3x.dataDir, "hook-install.json");
   const statusPath = path.join(t3x.dataDir, "hook-install-status.json");
   const logPath = path.join(t3x.dataDir, "hook-installer.log");
@@ -138,24 +139,113 @@ function hookPatcher(t3x, patch, helperScript, launcherScript) {
     if (scope?.environmentId !== local) throw new Error("Open a local T3EX thread to install the hook.");
   }
 
+  async function findTerminal() {
+    const choices = [
+      ["x-terminal-emulator", "-e"],
+      ["gnome-terminal", "--"],
+      ["konsole", "-e"],
+      ["xterm", "-e"],
+    ];
+    for (const [name, separator] of choices) {
+      for (const dir of ["/usr/bin", "/bin"]) {
+        const executable = path.join(dir, name);
+        try {
+          await fsp.access(executable, fs.constants.X_OK);
+          return { executable, separator };
+        } catch (error) {
+          if (!["ENOENT", "EACCES"].includes(error.code)) throw error;
+        }
+      }
+    }
+    throw new Error("No supported desktop terminal found. Install a terminal to display installation progress.");
+  }
+
   async function identifyInstall() {
-    if (process.platform !== "win32" || process.arch !== "x64" || !process.env.LOCALAPPDATA) {
-      throw new Error("In-place hook installation is available for Windows x64 T3EX 0.1.17.");
+    const platform = process.platform;
+    let app, archive, bundle, plist, executable, terminal;
+    if (platform === "darwin") {
+      bundle = path.join(os.homedir(), "Applications", "T3 Code Extensions.app");
+      plist = path.join(bundle, "Contents", "Info.plist");
+      const read = (key, format = "raw") =>
+        execFileSync("/usr/bin/plutil", ["-extract", key, format, "-o", "-", plist], {
+          encoding: "utf8",
+          timeout: 5000,
+        }).trim();
+      if (
+        read("CFBundleIdentifier") !== "local.t3-extensions.app" ||
+        read("CFBundleShortVersionString") !== patch.t3Version ||
+        !JSON.parse(read("ElectronAsarIntegrity", "json"))["Resources/app.asar"]
+      ) {
+        throw new Error("The installed macOS T3EX bundle is outside the supported patch target.");
+      }
+      const basename = read("CFBundleExecutable");
+      if (path.basename(basename) !== basename) throw new Error("Invalid T3EX executable name.");
+      executable = path.join(bundle, "Contents", "MacOS", basename);
+      app = bundle;
+      archive = path.join(bundle, "Contents", "Resources", "app.asar");
+      await fsp.access(plist, fs.constants.W_OK);
+      await fsp.access(path.dirname(bundle), fs.constants.W_OK);
+    } else {
+      let root;
+      if (platform === "win32" && process.arch === "x64" && process.env.LOCALAPPDATA) {
+        root = path.join(process.env.LOCALAPPDATA, "Programs", "T3 Code Extensions");
+        app = executable = path.join(root, "T3 Code Extensions.exe");
+        archive = path.join(root, "resources", "server.asar");
+      } else if (platform === "linux" && ["x64", "arm64"].includes(process.arch)) {
+        const data = process.env.XDG_DATA_HOME?.trim();
+        root = path.join(
+          data && path.isAbsolute(data) ? data : path.join(os.homedir(), ".local", "share"),
+          "t3code-extensions"
+        );
+        app = path.join(root, "launch.sh");
+        executable = path.join(root, "app", "t3code");
+        archive = path.join(root, "app", "resources", "app.asar");
+        terminal = await findTerminal();
+      } else throw new Error("This platform is outside the supported T3EX patch targets.");
+      const marker = await readJson(path.join(root, "t3-extensions.json"));
+      if (marker?.id !== "local.t3-extensions.app" || marker.t3Version !== patch.t3Version) {
+        throw new Error("The installed T3EX build is outside the supported patch target.");
+      }
     }
-    const root = path.join(process.env.LOCALAPPDATA, "Programs", "T3 Code Extensions");
-    const archive = path.join(root, "resources", "server.asar");
-    const app = path.join(root, "T3 Code Extensions.exe");
-    const marker = await readJson(path.join(root, "t3-extensions.json"));
+    const fold = (p) => (platform === "win32" ? p.toLowerCase() : p);
     if (
-      marker?.id !== "local.t3-extensions.app" ||
-      marker.t3Version !== patch.t3Version ||
-      !(await fsp.stat(app)).isFile() ||
+      !(await fsp.stat(executable)).isFile() ||
       (await fsp.lstat(archive)).isSymbolicLink() ||
-      (await fsp.realpath(path.dirname(archive))).toLowerCase() !== path.dirname(archive).toLowerCase()
+      fold(await fsp.realpath(path.dirname(archive))) !== fold(path.dirname(archive))
     ) {
-      throw new Error("The installed T3EX build is outside the supported patch target.");
+      throw new Error("The installed archive path is outside the supported patch target.");
     }
-    return { archive, app, digest: sha256(await readHookTarget(archive, patch.key)) };
+    await fsp.access(path.dirname(archive), fs.constants.W_OK);
+    return {
+      archive,
+      app,
+      executable,
+      bundle,
+      plist,
+      terminal,
+      desktopPid: process.ppid,
+      digest: sha256(await readHookTarget(archive, patch.key)),
+    };
+  }
+
+  async function openPosixInstaller(info, launchPlan) {
+    const worker = path.join(t3x.dataDir, "install-hook.cjs");
+    const command = path.join(t3x.dataDir, "Install T3 Orchestrator.command");
+    const quote = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
+    await fsp.writeFile(worker, posixScript, { mode: 0o600 });
+    const args = [info.executable, worker, launchPlan].map(quote).join(" ");
+    await fsp.writeFile(command, "#!/bin/sh\nexec env ELECTRON_RUN_AS_NODE=1 " + args + "\n", { mode: 0o700 });
+    const mac = process.platform === "darwin";
+    const child = spawn(
+      mac ? "/usr/bin/open" : info.terminal.executable,
+      mac ? ["-a", "Terminal", command] : [info.terminal.separator, command],
+      { detached: true, stdio: "ignore" }
+    );
+    await new Promise((resolve, reject) => {
+      child.once("spawn", resolve);
+      child.once("error", reject);
+    });
+    child.unref();
   }
 
   async function resume() {
@@ -190,7 +280,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript) {
         step: previous.step ?? "launch",
         message: previous.workerStarted
           ? "The installer stopped before completing this step. Retry installation."
-          : "Windows did not start the installer. Retry installation.",
+          : "The desktop did not open the installer window. Retry installation.",
       };
       await writeJson(statusPath, interrupted);
       return { ...interrupted, canInstall: true };
@@ -224,8 +314,9 @@ function hookPatcher(t3x, patch, helperScript, launcherScript) {
       const info = await identifyInstall();
       if (info.digest !== patch.before) throw new Error("The backend changed after the check. Check setup again.");
       const suffix = ".t3-orchestrator-" + randomUUID();
-      const stage = info.archive + suffix + ".pending";
-      const backup = info.archive + suffix + ".backup";
+      const artifactBase = info.bundle ? info.bundle + ".app-asar" : info.archive;
+      const stage = artifactBase + suffix + ".pending";
+      const backup = artifactBase + suffix + ".backup";
       const helper = path.join(t3x.dataDir, "install-hook.ps1");
       const launcher = path.join(t3x.dataDir, "launch-hook.ps1");
       const launchPlan = path.join(t3x.dataDir, "install" + suffix + ".json");
@@ -237,9 +328,15 @@ function hookPatcher(t3x, patch, helperScript, launcherScript) {
           step,
           message: "Preparing and verifying the patch archive.",
         });
-        const { originalHash, stagedHash } = await prepareInWorker({ archive: info.archive, stage, patch });
-        await fsp.writeFile(helper, helperScript, "utf8");
-        await fsp.writeFile(launcher, launcherScript, "utf8");
+        const { originalHash, stagedHash, headerHash } = await prepareInWorker({
+          archive: info.archive,
+          stage,
+          patch,
+        });
+        if (process.platform === "win32") {
+          await fsp.writeFile(helper, helperScript, "utf8");
+          await fsp.writeFile(launcher, launcherScript, "utf8");
+        }
         const job = {
           token: suffix,
           activePlan: planPath,
@@ -248,6 +345,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript) {
           backup,
           originalHash,
           stagedHash,
+          headerHash,
           status: statusPath,
           backendPid: process.pid,
           startedAt: Date.now(),
@@ -257,7 +355,11 @@ function hookPatcher(t3x, patch, helperScript, launcherScript) {
         await writeJson(planPath, job);
         await writeJson(launchPlan, job);
         step = "launch";
-        await writeJson(statusPath, { state: "scheduled", step, message: "Starting the Windows installer." });
+        await writeJson(statusPath, { state: "scheduled", step, message: "Opening the installer window." });
+        if (process.platform !== "win32") {
+          await openPosixInstaller(info, launchPlan);
+          return;
+        }
         const powerShell = path.join(
           process.env.SystemRoot,
           "System32",
@@ -321,7 +423,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript) {
       (await readJson(statusPath)) ?? {
         state: "scheduled",
         step: "launch",
-        message: "Starting the Windows installer.",
+        message: "Opening the installer window.",
       }
     );
   }

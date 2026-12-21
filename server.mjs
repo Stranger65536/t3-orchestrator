@@ -1,5 +1,5 @@
 export function activate(t3x) {
-  const patcher = hookPatcher(t3x, HOOK_PATCH, HOOK_HELPER, HOOK_LAUNCHER);
+  const patcher = hookPatcher(t3x, HOOK_PATCH, HOOK_HELPER, HOOK_LAUNCHER, HOOK_POSIX);
   void patcher.resume().catch((error) => t3x.log(error.message));
   t3x.handle("delegation.status", (scope) => {
     if (!t3x.delegation) return { version: 0 };

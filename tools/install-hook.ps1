@@ -6,7 +6,13 @@ function Test-CurrentJob {
   $active = [IO.File]::ReadAllText($plan.activePlan) | ConvertFrom-Json
   return $active.token -eq $plan.token
 }
+function Show-Step([string]$Message, [string]$Color) {
+  if (-not $plan.offline) { Write-Host $Message -ForegroundColor $Color }
+}
 function Write-Status([string]$State, [string]$Message, [string]$Step) {
+  $colors = @{scheduled="Cyan"; installed="Cyan"; error="Red"}
+  $steps = @{launch=2;close=3;replace=4;verify=5}
+  Show-Step ("[" + $steps[$Step] + "/5] " + $Message) $colors[$State]
   $temp = $plan.status + '.worker'
   [IO.File]::WriteAllText($temp, (@{state=$State; message=$Message; step=$Step; workerStarted=$true} | ConvertTo-Json -Compress))
   if ([IO.File]::Exists($plan.status)) {
@@ -36,6 +42,8 @@ $installed = $false
 $step = 'launch'
 try {
   if (-not (Test-CurrentJob)) { exit 0 }
+  Show-Step "T3 Orchestrator installer" Cyan
+  Show-Step "[1/5] Patch archive staged and verified." Green
   Write-Status 'scheduled' 'Verifying the staged archive.' $step
   Start-Sleep -Milliseconds 900
   if ((Get-Digest $plan.stage) -ne $plan.stagedHash) { throw 'The staged archive failed verification.' }
@@ -62,7 +70,17 @@ try {
   if ((Get-Digest $plan.archive) -ne $plan.stagedHash) { throw 'The installed archive failed verification.' }
   $step = 'verify'
   Write-Status 'installed' 'Hook installed. Restarting T3EX to verify the preset.' $step
-  if (-not $plan.offline) { Open-App }
+  if (-not $plan.offline) {
+    Open-App
+    $deadline = [DateTime]::UtcNow.AddSeconds(35)
+    do {
+      Start-Sleep -Milliseconds 600
+      $result = [IO.File]::ReadAllText($plan.status) | ConvertFrom-Json
+    } while ($result.state -eq "installed" -and [DateTime]::UtcNow -lt $deadline)
+    if ($result.state -eq "ready") { Show-Step "[5/5] Hook loaded and preset verified." Green }
+    elseif ($result.state -eq "error") { Show-Step $result.message Red }
+    else { Show-Step "Archive installed. T3EX has not confirmed the preset yet." Yellow }
+  }
 } catch {
   $message = $_.Exception.Message
   if ($installed) {
@@ -74,4 +92,5 @@ try {
 } finally {
   if (Test-Path -LiteralPath $plan.stage) { Remove-Item -LiteralPath $plan.stage -Force }
   if ($plan.token) { [IO.File]::Delete($PlanPath) }
+  if (-not $plan.offline) { Read-Host "Press Enter to close this window" | Out-Null }
 }

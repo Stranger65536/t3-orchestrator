@@ -670,7 +670,7 @@ function delegationPolicy(id, configs) {
 function HookInstallProgress({ state }) {
   const steps = [
     ["prepare", "Stage and verify archive"],
-    ["launch", "Start Windows installer"],
+    ["launch", "Open installer window"],
     ["close", "Close T3EX"],
     ["replace", "Install hook and save backup"],
     ["verify", "Restart and verify preset"],
