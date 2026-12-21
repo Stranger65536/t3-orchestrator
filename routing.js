@@ -102,15 +102,31 @@ function roleLabel(role) {
   return modes[role]?.label ?? role.split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
 }
 
-function selectedRole(saved) {
+function roleFromTitle(title) {
+  if (typeof title !== "string") return null;
+  const name = /^\[([^\]]+)\]/.exec(title)?.[1];
+  return name ? Object.keys(roles).find((role) => roleLabel(role) === name) ?? null : null;
+}
+
+function selectedRole(saved, thread) {
   const legacy = saved.mode === "build" ? "builder" : saved.mode === "plan" ? "planner" : saved.mode;
   const role = saved.role ?? legacy;
-  return Object.hasOwn(roles, role) ? role : "orchestrator";
+  if (Object.hasOwn(roles, role)) return role;
+  const agent = thread?.modelSelection?.options?.find(({ id }) => id === "agent" || id === "role")?.value;
+  const aliases = {
+    build: "builder", code: "builder", hephaestus: "builder", "developer-fixer": "builder",
+    plan: "planner", prometheus: "planner", sisyphus: "orchestrator", atlas: "orchestrator",
+    "orchestrator-quick": "quick", explore: "explorer", momus: "plan-reviewer", metis: "plan-consultant",
+  };
+  const modelRole = Object.hasOwn(aliases, agent) ? aliases[agent] : agent;
+  return roleFromTitle(thread?.title)
+    ?? (Object.hasOwn(roles, modelRole) ? modelRole : thread?.interactionMode === "plan" ? "planner" : "orchestrator");
 }
 
 function optionValues(model, id) {
   const descriptor = (model.capabilities?.optionDescriptors ?? model.options ?? []).find((option) => option.id === id);
-  return descriptor?.values ?? descriptor?.options?.map((option) => option.id) ?? [];
+  return descriptor?.values ?? descriptor?.options?.map((option) => option.id)
+    ?? (descriptor?.type === "boolean" ? [false, true] : []);
 }
 
 function matchesTarget(target, catalog, child) {
@@ -156,7 +172,7 @@ function prepareTurn(role, presetId, catalog, prompt, availablePresets = presets
   if (role === "builder") instructions.push("Implement directly. Use repository tools and applicable skills.");
   if (role === "orchestrator" || role === "quick" || role === "planner") {
     instructions.push(
-      "If delegation is authorized, use T3 native delegate_task with the target JSON below. Pass one bounded brief that includes the role's instructions, approved scope, and expected output. Children must not delegate again.",
+      "If delegation is authorized, use T3 native delegate_task with the target JSON below. Set the child title to the exact role label in square brackets followed by a short task name, for example '[Librarian] Check the SDK migration'. Pass one bounded brief with approved scope and expected output. Children must not delegate again.",
       "Recheck the T3 capability catalog for child dispatch and obey existing approvals and tool permissions. Use the first eligible listed target. Try a listed fallback only when the first target was rejected before any work started. Resolve an accepted or ambiguous launch before retrying. Never substitute Auto effort.",
     );
     const chains = new Map();
@@ -170,7 +186,7 @@ function prepareTurn(role, presetId, catalog, prompt, availablePresets = presets
       const [lane, brief, skills] = roles[specialist];
       chains.set(lane, targets);
       const scope = writeRoles.has(specialist) ? "Write only within approved scope." : "Read-only.";
-      instructions.push(`${specialist} (${lane}): ${scope} ${brief}${skills ? ` ${skills}` : ""}`);
+      instructions.push(`${specialist} [${roleLabel(specialist)}] (${lane}): ${scope} ${brief}${skills ? ` ${skills}` : ""}`);
     }
     instructions.push(`Ordered target chains by lane: ${JSON.stringify(Object.fromEntries(chains))}`);
   }

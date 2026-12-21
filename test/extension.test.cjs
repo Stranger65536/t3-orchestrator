@@ -8,11 +8,11 @@ const root = join(__dirname, "..");
 const read = (file) => readFileSync(join(root, file), "utf8");
 const manifest = JSON.parse(read("plugin.json"));
 const program = manifest.entries.web.map(read).join("\n");
-const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "originalPrompt", "composerBridge", "ThreadControls", "parsePreset", "selectedRole"];
+const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "originalPrompt", "composerBridge", "ThreadControls", "validatePreset", "selectedRole", "defaultTarget", "roleFromTitle", "composerAttachGroup"];
 const registrations = [];
 const settings = [];
 let storedPresets;
-const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, composerBridge, ThreadControls, parsePreset, selectedRole } = compileFunction(
+const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, composerBridge, ThreadControls, validatePreset, selectedRole, defaultTarget, roleFromTitle, composerAttachGroup } = compileFunction(
   `${program}\nreturn { ${output.join(", ")} };`,
   ["host"],
 )({
@@ -128,13 +128,13 @@ test("capability snapshots can veto unavailable children without blocking parent
 test("plan and quick use bounded specialist sets and re-preparation replaces the header", () => {
   const plan = prepareTurn("planner", "claude-only", catalog, "Plan a change.");
   assert.equal(plan.interaction, "plan");
-  assert.match(plan.prompt, /librarian \(docs\)/);
-  assert.doesNotMatch(plan.prompt, /^builder \(/m);
+  assert.match(plan.prompt, /librarian \[Librarian\] \(docs\)/);
+  assert.doesNotMatch(plan.prompt, /^builder \[/m);
   const quick = prepareTurn("quick", "claude-only", catalog, plan.prompt);
   assert.equal(quick.interaction, "default");
   assert.equal(quick.prompt.match(/T3 Orchestrator turn policy/g).length, 1);
-  assert.match(quick.prompt, /^builder \(/m);
-  assert.doesNotMatch(quick.prompt, /^plan-reviewer \(/m);
+  assert.match(quick.prompt, /^builder \[/m);
+  assert.doesNotMatch(quick.prompt, /^plan-reviewer \[/m);
   assert.throws(() => prepareTurn("__proto__", "claude-only", catalog, "Task"), /Choose a role/);
   assert.throws(() => prepareTurn("planner", "claude-only", catalog, " "), /Enter a task/);
 });
@@ -212,13 +212,13 @@ test("the composer renders exactly Role and Preset, including saved custom prese
 
 test("a saved preset can route a specialist directly and validates explicit effort", () => {
   const lanes = structuredClone(presets["codex-only"].lanes);
-  const preset = parsePreset("Research", JSON.stringify(lanes), presets, "custom");
+  const preset = validatePreset("Research", lanes, presets, "custom", catalog);
   const turn = prepareTurn("librarian", "custom", catalog, "Check dependency docs.", { custom: preset });
   assert.equal(turn.parent.model, "gpt-6-luna");
   assert.match(turn.prompt, /Context7 first/);
-  assert.throws(() => parsePreset("Codex only", JSON.stringify(lanes), presets, "custom"), /already exists/);
+  assert.throws(() => validatePreset("Codex only", lanes, presets, "custom", catalog), /already exists/);
   lanes.docs[0].options.reasoningEffort = "auto";
-  assert.throws(() => parsePreset("Research", JSON.stringify(lanes), presets, "custom"), /explicit effort/);
+  assert.throws(() => validatePreset("Research", lanes, presets, "custom", catalog), /explicit effort/);
   assert.throws(() => prepareTurn("librarian", "custom", catalog, "Check docs.", {}), /Choose a role and preset/);
 });
 
@@ -239,6 +239,11 @@ test("settings can add, edit, and remove a preset while retaining the built-in p
       },
     },
     h: (tag, props, ...children) => ({ tag, props, children: children.flat(Infinity) }),
+    chat: { last: () => ({ environmentId: "env" }) },
+    t3: {
+      atoms: { environments: { providersByEnvironmentAtom: {} } },
+      useAtom: () => new Map([["env", catalog]]),
+    },
     confirm: async () => confirmDelete,
     storage: {
       use: (key, fallback) => stored ?? fallback,
@@ -255,7 +260,7 @@ test("settings can add, edit, and remove a preset while retaining the built-in p
   function control(tag, label) {
     cursor = 0;
     const tree = renderSettings();
-    const node = find(tree, (item) => item.tag === tag && (!label || item.children.includes(label)));
+    const node = find(tree, (item) => (item.tag === tag || item.tag?.name === tag) && (!label || item.children.includes(label)));
     assert.ok(node, label ?? tag);
     return node.props;
   }
@@ -273,7 +278,7 @@ test("settings can add, edit, and remove a preset while retaining the built-in p
   control("input").onChange(change("Docs revised"));
   const lanes = structuredClone(stored[id].lanes);
   lanes.docs = [lanes.lookup[0]];
-  control("textarea").onChange(change(JSON.stringify(lanes)));
+  control("PresetTable").edit("docs", lanes.docs);
   await submit();
   assert.equal(stored[id].label, "Docs revised");
   assert.equal(stored[id].lanes.docs[0].options.effort, "low");
@@ -283,4 +288,39 @@ test("settings can add, edit, and remove a preset while retaining the built-in p
   confirmDelete = true;
   await control("button", "Remove preset").onClick();
   assert.deepEqual(stored, presets);
+});
+
+test("a native role fills the picker and recognized subagent titles carry their role", () => {
+  const native = { modelSelection: { options: [{ id: "agent", value: "explorer" }] } };
+  assert.equal(selectedRole({}, native), "explorer");
+  assert.equal(selectedRole({}, { ...native, title: "[Librarian] Check API docs" }), "librarian");
+  assert.equal(selectedRole({ role: "builder" }, native), "builder");
+  assert.equal(selectedRole({}, { interactionMode: "plan" }), "planner");
+  assert.equal(selectedRole({}), "orchestrator");
+  assert.equal(roleFromTitle("Work that mentions [Librarian] later"), null);
+  assert.match(prepareTurn("orchestrator", "claude-only", catalog, "Task").prompt, /Set the child title to the exact role label/);
+});
+
+test("model defaults and save validation handle native Fast and model-specific effort choices", () => {
+  const fastClaude = {
+    id: "claude-opus-5-5",
+    capabilities: { optionDescriptors: [
+      capability("effort", ["auto", "high", "max"]),
+      { id: "fastMode", type: "boolean", defaultValue: false },
+    ] },
+  };
+  const live = [{ instanceId: "claudeAgent", models: [fastClaude] }];
+  const target = defaultTarget("claudeAgent", fastClaude);
+  assert.deepEqual(target.options, { effort: "high", fastMode: false });
+  const lanes = { build: [{ ...target, options: { effort: "max", fastMode: true } }] };
+  assert.deepEqual(validatePreset("Fast review", lanes, {}, "custom", live), { label: "Fast review", lanes });
+  lanes.build[0].options.effort = "medium";
+  assert.throws(() => validatePreset("Fast review", lanes, {}, "custom", live), /unavailable model or option/);
+});
+
+test("the composer selects the attachment group rather than the model cluster", () => {
+  const right = { classList: { contains: () => false }, querySelector: () => ({}) };
+  const attach = { classList: { contains: (name) => name === "me-2" }, querySelector: () => ({}) };
+  assert.equal(composerAttachGroup({ querySelector: () => ({ children: [attach, right] }) }), attach);
+  assert.equal(composerAttachGroup({ querySelector: () => ({ children: [right] }) }), null);
 });

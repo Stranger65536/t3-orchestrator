@@ -25,7 +25,7 @@ function composerBridge(module) {
 
   function readDraft(ref) {
     const state = store.getState();
-    return state.draftsByThreadKey[scopeKey(ref)] ?? state.draftsByThreadKey[state.getDraftIdByRef(ref)] ?? {};
+    return state.draftsByThreadKey[scopeKey(ref)] ?? state.draftsByThreadKey[state.getDraftIdByRef(ref)] ?? emptyDraft;
   }
 
   function stage(ref, turn) {
@@ -53,5 +53,7 @@ function composerBridge(module) {
     }
   }
 
-  return { threadRef, readDraft, stage, createPortal };
+  return { threadRef, readDraft, stage, createPortal, subscribeDraft: (callback) => store.subscribe?.(callback) ?? (() => {}) };
 }
+
+const emptyDraft = Object.freeze({});

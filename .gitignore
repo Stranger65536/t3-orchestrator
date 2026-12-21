@@ -6,3 +6,5 @@
 .beads/proxieddb/
 *.gate.lock*
 /dist/
+/.idea/
+/.beads/issues.jsonl

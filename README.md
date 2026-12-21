@@ -4,11 +4,11 @@ A T3 Code Extensions (T3EX) plugin for selecting a role and model preset per thr
 
 ## Install
 
-In T3EX, open **Settings → Extensions → Add local extension** and choose this repository. For a ZIP install, select **Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.2.0.zip` in the file picker. Confirm the local source when the install dialog appears.
+In T3EX, open **Settings → Extensions → Add local extension** and choose this repository. For a ZIP install, select **Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.3.0.zip` in the file picker. Confirm the local source when the install dialog appears. The extension requests read access to T3's provider catalog and thread metadata for model options and role labels.
 
 ## Prepare a turn
 
-1. Select a **Role** beside the model picker. Choose **Orchestrator**, **Plan**, **Build**, **Quick**, or a specific specialist such as **Librarian**.
+1. Select a **Role** beside **Attach**. Choose **Orchestrator**, **Plan**, **Build**, **Quick**, or a specific specialist such as **Librarian**. A new selection starts from the native agent role or Plan mode when available. Otherwise it defaults to **Orchestrator**.
 2. Select a preset. The selections are saved for this thread and environment.
 3. Type your request in T3's composer and click **Prepare turn**. This prepares the draft with the selected parent model, explicit effort, interaction mode, and role instructions. A provider change asks for confirmation.
 4. Review the draft and send it with T3's regular Send control.
@@ -22,13 +22,15 @@ Use **Prepare turn** for each turn you want to route. It leaves existing attachm
 | DeepSeek 1214 via OpenCode | DeepSeek high | DeepSeek max | DeepSeek max | DeepSeek high | DeepSeek high |
 | Claude + Codex | Sonnet medium → Sol Fast medium | Sonnet medium → Sol Fast high | Opus high → Astra high | Luna Fast low → Haiku low | Luna Fast medium → Haiku medium |
 
-Open **Settings → Extensions → T3 Orchestrator → Settings** to add, edit, or remove presets. **Add preset** starts from the selected preset's model targets. Each lane is a list of targets in fallback order. Use an empty list to disable that lane. The composer picks up saved changes across threads. If you remove a selected preset, the thread asks you to select another.
+Open **Settings → Extensions → T3 Orchestrator → Settings** to preview, add, edit, or remove presets. **Add preset** starts from the selected preset's model targets. In the table, choose a provider, model, effort and any model-supported options such as Fast. **Add fallback** adds another target to try after the first. Remove every target in a role group to disable it. The composer picks up saved changes across threads. If you remove a selected preset, the thread asks you to select another.
 
 Catalog validation removes unavailable child targets and blocks preparation when the parent lacks the requested model or an exact option value. If a provider change or catalog update invalidates a pending selection, prepare the draft again.
 
 ## Specialist routing
 
 Orchestrator and Plan prepare instructions for native T3 child tasks. The T3 parent agent calls `delegate_task` with the supplied provider, model, and options. It checks child availability before dispatch and follows the existing T3 permissions and approvals. The extension prepares drafts and supplies routing instructions. Child selection and tool execution occur inside the active parent turn.
+
+The active thread shows its role next to its title. The Subagents panel recognizes role prefixes such as `[Librarian]` on child titles.
 
 Librarian uses Context7 for version-specific library documentation when the selected harness exposes it, with official docs or upstream source as evidence when needed. Explorer focuses on local paths and symbols. Separate build, test, review, CI, and visual specialists carry narrow scope and optional skills for their task. Skills and MCP authentication come from the selected harness. For instance, a native OpenCode child needs working Context7 access in OpenCode.
 
@@ -39,5 +41,5 @@ When using preset routing, set Model Advisor to **Off** for that thread to avoid
 ```powershell
 npm test
 New-Item -ItemType Directory -Force dist | Out-Null
-Compress-Archive -LiteralPath @('plugin.json', 'routing.js', 'composer.js', 'settings.js', 'web.js', 'styles.css') -DestinationPath 'dist/t3-orchestrator-0.2.0.zip' -Force
+Compress-Archive -LiteralPath @('plugin.json', 'routing.js', 'composer.js', 'settings.js', 'web.js', 'styles.css') -DestinationPath 'dist/t3-orchestrator-0.3.0.zip' -Force
 ```

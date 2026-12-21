@@ -1,78 +1,187 @@
 .t3-orchestrator-mount {
-  min-width: 0;
+  position: relative;
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  margin-inline-end: .375rem;
 }
 
 .t3-orchestrator-controls {
-  align-items: center;
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem;
-  padding: 0.15rem 0.3rem;
+  align-items: center;
+  gap: .125rem;
+  min-inline-size: 0;
+  color: var(--muted-foreground);
 }
 
-.t3-orchestrator-controls select,
-.t3-orchestrator-controls button {
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 0.4rem;
+.t3-orchestrator-controls :is(select, button) {
+  min-inline-size: 0;
+  max-inline-size: min(10rem, 17vw);
+  block-size: 1.5rem;
+  padding-inline: .35rem;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  color: inherit;
+  font: 400 .75rem/1.05 system-ui, sans-serif;
+  text-overflow: ellipsis;
+}
+
+.t3-orchestrator-controls :is(select, button):enabled:hover {
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
   color: var(--foreground);
-  font: inherit;
-  font-size: 0.75rem;
-  max-width: 12rem;
-  min-height: 1.6rem;
-  padding: 0.15rem 0.35rem;
-}
-
-.t3-orchestrator-controls button:not(:disabled) {
   cursor: pointer;
 }
 
-.t3-orchestrator-controls button:disabled {
-  opacity: 0.55;
+.t3-orchestrator-controls :is(select, button):focus-visible,
+.t3-orchestrator-settings :is(select, button, input, [tabindex]):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ring) 70%, transparent);
+  outline-offset: 1px;
 }
 
-.t3-orchestrator-controls [role="status"],
-.t3-orchestrator-unavailable {
+.t3-orchestrator-controls button:disabled,
+.t3-orchestrator-settings button:disabled {
+  opacity: .45;
+}
+
+.t3-orchestrator-controls [role="status"] {
+  position: absolute;
+  inset-block-end: calc(100% + .3rem);
+  inset-inline-start: 0;
+  z-index: 1;
+  inline-size: max-content;
+  max-inline-size: min(28rem, 70vw);
+  padding: .25rem .45rem;
+  border: 1px solid var(--border);
+  border-radius: .375rem;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  font-size: .75rem;
+  pointer-events: none;
+}
+
+.t3-orchestrator-role-badge {
+  display: inline-block;
+  flex: none;
+  margin-inline-start: .375rem;
+  padding: .125rem .375rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
   color: var(--muted-foreground);
-  font-size: 0.75rem;
+  font: 400 .6875rem/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+[data-orchestrator-task-title] {
+  font-size: 0;
+}
+
+[data-orchestrator-task-title]::after {
+  content: attr(data-orchestrator-task-title);
+  font-size: .75rem;
 }
 
 .t3-orchestrator-unavailable {
-  padding: 0.3rem;
+  padding: .3rem;
+  color: var(--muted-foreground);
+  font-size: .75rem;
 }
 
-.t3-orchestrator-settings {
-  display: grid;
-  gap: 0.75rem;
-}
-
-.t3-orchestrator-settings-actions {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
+.t3-orchestrator-settings,
 .t3-orchestrator-settings form,
 .t3-orchestrator-settings label {
   display: grid;
-  gap: 0.5rem;
+  gap: .5rem;
+  min-inline-size: 0;
 }
 
-.t3-orchestrator-settings :is(button, select, input, textarea) {
-  background: var(--background);
+.t3-orchestrator-settings-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .375rem;
+}
+
+.t3-orchestrator-settings :is(button, select, input) {
+  max-inline-size: 100%;
+  padding: .3rem .5rem;
   border: 1px solid var(--border);
-  border-radius: 0.4rem;
+  border-radius: .375rem;
+  background: var(--background);
   color: var(--foreground);
   font: inherit;
-  padding: 0.35rem 0.6rem;
 }
 
-.t3-orchestrator-settings textarea {
-  font-family: monospace;
-  resize: vertical;
+.t3-orchestrator-settings button:enabled:hover {
+  background: var(--accent);
+  cursor: pointer;
 }
 
-.t3-orchestrator-settings button:disabled {
-  opacity: 0.55;
+.t3-orchestrator-settings .t3-orchestrator-primary {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.t3-orchestrator-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: .625rem;
+}
+
+.t3-orchestrator-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: .75rem;
+  text-align: start;
+}
+
+.t3-orchestrator-table :is(th, td) {
+  padding: .45rem .6rem;
+  border-block-end: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.t3-orchestrator-table thead {
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  color: var(--muted-foreground);
+}
+
+.t3-orchestrator-table th {
+  min-inline-size: 6rem;
+  font-weight: 500;
+}
+
+.t3-orchestrator-table td :is(label, span) {
+  display: block;
+  min-inline-size: 5rem;
+}
+
+.t3-orchestrator-table td select {
+  inline-size: 100%;
+  min-inline-size: 6rem;
+  max-inline-size: 16rem;
+}
+
+.t3-orchestrator-table tr:last-child td {
+  border-block-end-color: color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.t3-orchestrator-row-actions {
+  white-space: nowrap;
+}
+
+.t3-orchestrator-row-actions button + button {
+  margin-inline-start: .125rem;
+}
+
+@media (max-width: 480px) {
+  .t3-orchestrator-controls :is(select, button) {
+    max-inline-size: 4.5rem;
+    block-size: 1.75rem;
+    padding-inline: .15rem;
+  }
+
+  .t3-orchestrator-controls [role="status"] {
+    max-inline-size: 65vw;
+  }
 }
