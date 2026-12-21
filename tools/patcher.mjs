@@ -85,7 +85,7 @@ export async function stageHookArchive({ archive, stage, patch }) {
   const asar = readAsar(archive);
   const original = asar.read(patch.key);
   const digest = sha256(original);
-  const edits = digest === patch.before ? patch.edits : digest === patch.upgrade?.before ? patch.upgrade.edits : null;
+  const edits = digest === patch.before ? patch.edits : patch.upgrades.find(u => digest === u.before)?.edits;
   if (!edits) throw new Error("This T3EX backend build is not supported by the patcher.");
   let code = original.toString("utf8");
   for (const edit of edits) {
@@ -339,7 +339,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     if (t3x.delegation?.version === 1) {
       if (previous?.state === "error" && previous.canSync) return previous;
       const info = await identifyInstall();
-      if (patch.upgrade && info.digest === patch.upgrade.before)
+      if (patch.upgrades.some(u => info.digest === u.before))
         return { state: "installable", canInstall: true, message: "Resolver update required." };
       const restoration = info.digest === patch.after && (await restoreBackup(info));
       if (previous?.state === "error") return { ...previous, canRestore: Boolean(restoration) };
@@ -399,7 +399,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       if ((await status(scope, true)).state === "scheduled") throw new Error("An installer window is already open.");
       const info = await identifyInstall();
       const expected = operation === "restore" ? patch.after : patch.before;
-      if (info.digest !== expected && !(operation === "install" && info.digest === patch.upgrade?.before))
+      if (info.digest !== expected && !(operation === "install" && patch.upgrades.some(u => info.digest === u.before)))
         throw new Error("The installed T3EX archive does not match this operation.");
       const restoration = operation === "restore" ? await restoreBackup(info) : null;
       if (operation === "restore" && !restoration) throw new Error("No verified pre-hook backup is available.");

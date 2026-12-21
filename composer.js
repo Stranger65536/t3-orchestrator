@@ -83,20 +83,20 @@ function stockTurnHook(command, effect) {
       input.message.text?.trimStart().startsWith("/")
     )
       return send.call(command, registry, request);
-    const attempt = effect.sB("Orchestrator.select")(function* (failure, tried) {
-      const route = yield* effect.JB({ try: () => handler(input.modelSelection, failure, tried), catch: (e) => e });
+    const attempt = effect.sB("Orchestrator.select")(function* (failure, tried, rejected) {
+      const route = yield* effect.JB({ try: () => handler(input.modelSelection, failure, tried, rejected), catch: (e) => e });
       const next = { ...input, ...route };
       if (input.bootstrap?.createThread)
         next.bootstrap = { ...input.bootstrap, createThread: { ...input.bootstrap.createThread, ...route } };
       const task = send.call(command, registry, { ...request, input: next });
       if (!route.modelSelection) return yield* task;
-      tried.add(modelKey(route.modelSelection));
+      tried.add(rowKey(route.modelSelection));
       return yield* effect.Yz(task, (cause) => {
         const reasons = cause.reasons;
         const error = reasons?.length === 1 && reasons[0]._tag === "Fail" ? reasons[0].error : null;
         // Never replay an accepted or ambiguous submission.
         if (!error || error.accepted !== false || error.runId || !rejectionDelay(error)) return effect.rB(cause);
-        return attempt(error, tried);
+        return attempt(error, tried, route.modelSelection);
       });
     });
     return attempt(null, new Set());

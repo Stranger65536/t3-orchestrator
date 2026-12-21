@@ -235,6 +235,30 @@ function modelKey(target) {
   return JSON.stringify([target?.instanceId, target?.model]);
 }
 
+const maxLaneTargets = 32;
+
+function rowKey(target) {
+  const options = Array.isArray(target.options)
+    ? target.options.map(({id,value}) => [id,value]) : Object.entries(target.options);
+  return JSON.stringify([target.instanceId, target.model,
+    options.filter(([id]) => !threadOptionIds.has(id)).sort(([a],[b]) => a.localeCompare(b))]);
+}
+
+function blockKey(target, failure) {
+  if (failure.scope === "provider") return "provider:" + target.instanceId;
+  if (failure.scope === "row" || failure.scope === "option") return rowKey(target);
+  if (failure.scope === "model" || failure.class === "usage_limit" || failure.status === 429 ||
+      /quota|rate_limit|usage_limit|model_not_found/.test(failure.code ?? "")) return modelKey(target);
+  return rowKey(target);
+}
+
+function rowAvailable(target, tried, blocks, now = Date.now()) {
+  const key = rowKey(target);
+  return !tried.has(key) && ![key, modelKey(target), "provider:" + target.instanceId]
+    .some(k => blocks.get(k) > now);
+}
+
+// Shared with the generated T3EX resolver.
 function resetTime(value) {
   if (typeof value === "number") return value < 1e12 ? value * 1000 : value;
   return Date.parse(value);
@@ -273,15 +297,15 @@ function eligible(target, catalog, now = Date.now()) {
   const model = provider.models?.find((m) => modelId(m) === target.model);
   if (!model || model.enabled === false || model.available === false || model.availability === "unavailable")
     return false;
-  return ![...(provider.usageLimits?.windows ?? []), ...(model.usageLimits?.windows ?? [])].some((w) => {
+  return !quotaExhausted(target, provider, model, now);
+}
+
+function quotaExhausted(target, provider, model, now = Date.now()) {
+  return [...(provider?.usageLimits?.windows ?? []), ...(model?.usageLimits?.windows ?? [])].some(w => {
     if (!(w.usedPercent >= 100) || resetTime(w.resetsAt) <= now) return false;
     if (w.modelIds?.length && !w.modelIds.includes(target.model)) return false;
-    if (
-      w.providerIds?.length &&
-      !w.providerIds.some((id) => [target.instanceId, provider.driver, model.subProvider].includes(id))
-    )
-      return false;
-    return true;
+    return !w.providerIds?.length ||
+      w.providerIds.some(id => [target.instanceId, provider?.driver, model?.subProvider].includes(id));
   });
 }
 
@@ -289,7 +313,7 @@ function selectionFor(target, previous) {
   const options = new Map(
     modelKey(target) === modelKey(previous) ? previous.options?.map((o) => [o.id, o.value]) : []
   );
-  for (const id of ["serviceTier", "fast", "fastMode", "variant", "reasoningEffort", "effort"]) options.delete(id);
+  for (const id of ["serviceTier", "speed", "fast", "fastMode", "variant", "reasoningEffort", "effort"]) options.delete(id);
   for (const [id, value] of Object.entries(target.options)) options.set(id, value);
   return {
     instanceId: target.instanceId,

@@ -165,7 +165,7 @@ function ThreadControls({
       id,
       catalog,
       configs,
-      (t) => !tried.has(modelKey(t)) && !(blocks.current.get(modelKey(t)) > Date.now())
+      (t) => rowAvailable(t, tried, blocks.current)
     );
     const route = { interactionMode: interaction };
     if (!chosen) return { route, note: "" };
@@ -210,7 +210,7 @@ function ThreadControls({
           resetAt: thread.usageLimitResetAt,
         });
         const rejected = thread.recordedSelection ?? lastSent.current ?? thread.modelSelection;
-        if (delay && rejected) blocks.current.set(modelKey(rejected), Date.now() + delay);
+        if (delay && rejected) blocks.current.set(blockKey(rejected, { code: thread.lastErrorCode, class: thread.lastErrorClass }), Date.now() + delay);
       }
     } else lastFailure.current = null;
     if (pending.current || busy) return;
@@ -249,14 +249,14 @@ function ThreadControls({
 
   React.useLayoutEffect(
     () =>
-      bridge.subscribeTurn(chat.threadKey, async (selection, failure, tried) => {
+      bridge.subscribeTurn(chat.threadKey, async (selection, failure, tried, rejected) => {
         try {
           await pending.current;
           const current = await reconcileThreadPreset(chat);
           const id = current.preset;
           if (failure && id === "default") throw failure;
-          if (failure && lastSent.current) {
-            blocks.current.set(modelKey(lastSent.current), Date.now() + rejectionDelay(failure));
+          if (failure && rejected) {
+            blocks.current.set(blockKey(rejected, failure), Date.now() + rejectionDelay(failure));
             wake((n) => n + 1);
           }
           const { route, note } = resolve(id, selectedRole(current, thread), selection, tried);

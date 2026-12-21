@@ -17,7 +17,9 @@ const key = findOne(stock, serverPatch.targetRegex, serverPatch.label);
 const original = stock.read(key);
 assert.equal(sha256(original), serverPatch.originalHash, "Expected the official T3 Code 0.1.17 backend.");
 const current = base.read(key);
-const after = serverPatch.apply(original.toString("utf8"));
+const legacy = serverPatch.apply(original.toString("utf8"));
+const { upgradeResolver } = require("./resolver.cjs");
+const after = upgradeResolver(legacy);
 checkModuleSyntax(Buffer.from(after), key);
 const installedCode = current.toString("utf8");
 const afterHash = sha256(after);
@@ -48,6 +50,10 @@ if (sha256(current) === beforeHash) {
 }
 
 const priorHash = "86ac9f5b72597331503d029f2cdaf731fe0b4bb998096fc87323a16f8de8a8ac";
+const anchor = "delegateTask:U(`OrchestratorMcpService.delegateTask`)";
+const end = "taskStatus:U(`OrchestratorMcpService.taskStatus`)";
+const section = (code) => code.slice(code.indexOf(anchor), code.indexOf(end, code.indexOf(anchor)));
+patch.upgrades = [{ before: sha256(legacy), edits: [{from:section(legacy),to:section(after)}] }];
 const existing = [
   installed,
   ...fs
@@ -67,7 +73,7 @@ for (const file of existing) {
     text.replace(edits[0].from, () => edits[0].to),
     after
   );
-  patch.upgrade = { before: priorHash, edits };
+  patch.upgrades.push({ before: priorHash, edits });
   break;
 }
 const archiveSource = fs.readFileSync(path.join(host, "lib/asar.cjs"), "utf8");

@@ -86,6 +86,7 @@ function validatePreset(label, lanes, current, id, catalog) {
     throw new Error("A preset with that name already exists.");
   }
   for (const [lane, targets] of Object.entries(lanes)) {
+    if (targets.length > maxLaneTargets) throw new Error(laneLabels[lane] + " allows at most 32 targets.");
     for (const target of targets) {
       const selected = Object.entries(target.options).filter(([key]) => effortOptionIds.has(key));
       if (
@@ -449,6 +450,7 @@ function PresetTable({ lanes, catalog, edit, editing }) {
       Object.entries(laneLabels).map(([lane, name]) => {
         const targets = lanes[lane] ?? [];
         const add = (after = -1) => {
+          if (targets.length >= maxLaneTargets) return;
           const choices = providers.flatMap((p) => supportedModels(p).map((m) => defaultTarget(providerId(p), m)));
           const next = [...targets];
           const unused = choices.find((c) => !targets.some((t) => modelKey(c) === modelKey(t)));
@@ -548,7 +550,7 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                         "Add fallback after " + label,
                         "plus",
                         () => add(index),
-                        !providers.length || !edit
+                        !providers.length || !edit || targets.length >= maxLaneTargets
                       ),
                       actionButton("Move up", "up", () => move(-1), !index || !edit),
                       actionButton("Move down", "down", () => move(1), index === targets.length - 1 || !edit),
