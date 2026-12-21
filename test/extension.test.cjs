@@ -8,12 +8,12 @@ const root = join(__dirname, "..");
 const read = (file) => readFileSync(join(root, file), "utf8");
 const manifest = JSON.parse(read("plugin.json"));
 const program = manifest.entries.web.map(read).join("\n");
-const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "originalPrompt", "composerBridge", "ThreadControls", "validatePreset", "selectedRole", "defaultTarget", "roleFromTitle", "composerAttachGroup", "TargetPicker"];
+const output = ["presets", "modes", "roles", "candidatesFor", "prepareTurn", "originalPrompt", "composerBridge", "ThreadControls", "validatePreset", "selectedRole", "defaultTarget", "roleFromTitle", "composerAttachGroup", "TargetPicker", "effortChoices"];
 const registrations = [];
 const settings = [];
 let storedPresets;
 let menuItems;
-const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, composerBridge, ThreadControls, validatePreset, selectedRole, defaultTarget, roleFromTitle, composerAttachGroup, TargetPicker } = compileFunction(
+const { presets, modes, roles, candidatesFor, prepareTurn, originalPrompt, composerBridge, ThreadControls, validatePreset, selectedRole, defaultTarget, roleFromTitle, composerAttachGroup, TargetPicker, effortChoices } = compileFunction(
   `${program}\nreturn { ${output.join(", ")} };`,
   ["host"],
 )({
@@ -365,4 +365,45 @@ test("the composer selects the attachment group rather than the model cluster", 
   const attach = { classList: { contains: (name) => name === "me-2" }, querySelector: () => ({}) };
   assert.equal(composerAttachGroup({ querySelector: () => ({ children: [attach, right] }) }), attach);
   assert.equal(composerAttachGroup({ querySelector: () => ({ children: [right] }) }), null);
+});
+
+test("effort scrubbing clamps to catalog choices and keyboard focus follows selection", () => {
+  const items = ["max", "high", "medium"].map((value) => ({ value, label: value }));
+  const selected = [];
+  const group = effortChoices("Effort", items, "high", (value) => selected.push(value));
+  const track = group.children[0].props;
+  let captured;
+  const rail = {
+    getBoundingClientRect: () => ({ top: 20, height: 96 }),
+    setPointerCapture: (id) => { captured = id; },
+    hasPointerCapture: (id) => captured === id,
+  };
+  const pointer = { currentTarget: rail, button: 0, isPrimary: true, pointerId: 1, clientY: 0 };
+  track.onPointerMove(pointer);
+  track.onPointerDown(pointer);
+  track.onPointerMove({ ...pointer, clientY: 150 });
+  assert.deepEqual(selected, ["max", "medium"]);
+  let focus = 1;
+  const buttons = items.map((_, i) => ({ focus: () => { focus = i; } }));
+  for (const key of ["Home", "ArrowUp", "ArrowDown", "End"]) {
+    group.props.onKeyDown({ key, currentTarget: { querySelectorAll: () => buttons },
+      target: buttons[focus], preventDefault() {}, stopPropagation() {} });
+  }
+  assert.deepEqual(selected.slice(2), ["max", "high", "medium"]);
+  assert.equal(focus, 2);
+});
+
+test("search Enter never submits a preset, including when there are no results", () => {
+  const picker = TargetPicker({ target: presets["codex-only"].lanes.router[0], providers: catalog });
+  const search = {};
+  let prevented = 0, chosen = 0;
+  const results = [];
+  const enter = () => picker.props.onKeyDown({ key: "Enter", nativeEvent: {}, target: search,
+    currentTarget: { querySelector: () => search, querySelectorAll: () => results },
+    preventDefault() { prevented++; } });
+  enter();
+  results.push({ click() { chosen++; } });
+  enter();
+  assert.equal(prevented, 2);
+  assert.equal(chosen, 1);
 });

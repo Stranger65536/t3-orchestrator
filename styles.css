@@ -122,6 +122,8 @@
 
 .t3-orchestrator-settings {
   --orchestrator-ease-out: cubic-bezier(.23, 1, .32, 1);
+  --orchestrator-move: cubic-bezier(.77, 0, .175, 1);
+  --orchestrator-duration: 160ms;
   --orchestrator-surface: color-mix(in srgb, var(--foreground) 3%, var(--background));
   --orchestrator-selected: color-mix(in srgb, var(--ring) 14%, var(--orchestrator-surface));
 }
@@ -183,7 +185,7 @@
   font-weight: 500;
 }
 
-.t3-orchestrator-table td :is(label, span) {
+.t3-orchestrator-table td > :is(label, span) {
   display: block;
   min-inline-size: 5rem;
 }
@@ -249,8 +251,24 @@
   border-block-start: 1px solid var(--border);
 }
 
-.t3-orchestrator-disclosure:not([open]) .t3-orchestrator-disclosure-content {
-  display: none;
+.t3-orchestrator-disclosure::details-content {
+  overflow: clip;
+  block-size: 0;
+  opacity: 0;
+}
+
+.t3-orchestrator-disclosure[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+
+:is(.t3-orchestrator-controls, .t3-orchestrator-settings) button[aria-expanded="true"] {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+button[aria-expanded="true"] > .t3-orchestrator-chevron {
+  transform: translateY(.08rem) rotate(225deg);
 }
 
 .t3-orchestrator-settings .t3-orchestrator-model-trigger {
@@ -274,7 +292,6 @@
   background: var(--popover, var(--orchestrator-surface));
   box-shadow: 0 .5rem 1.25rem #0002;
   overflow: clip;
-  transform-origin: 35% top;
 }
 
 .t3-orchestrator-picker-main {
@@ -392,37 +409,54 @@
 
 .t3-orchestrator-reasoning-choices {
   position: relative;
-}
-
-.t3-orchestrator-reasoning-choices::before {
-  content: "";
-  position: absolute;
-  inset: .6rem auto .6rem .6rem;
-  inline-size: 1px;
-  background: var(--border);
-  pointer-events: none;
+  padding-inline-start: 1.65rem;
+  --orchestrator-step: 2rem;
+  grid-auto-rows: var(--orchestrator-step);
+  gap: 0;
 }
 
 .t3-orchestrator-settings .t3-orchestrator-reasoning-choices > button {
-  display: flex;
-  align-items: center;
-  gap: .45rem;
+  padding: 0 .4rem;
+  margin-block: .08rem;
+  white-space: nowrap;
 }
 
-.t3-orchestrator-reasoning-choices > button::before {
-  content: "";
-  z-index: 1;
-  flex: none;
-  inline-size: .35rem;
-  block-size: .35rem;
-  margin-inline-start: -.1rem;
-  border-radius: 50%;
-  background: var(--muted-foreground);
+.t3-orchestrator-track {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1.3rem;
+  border-radius: 1rem;
+  overflow: clip;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  touch-action: none;
+  cursor: ns-resize;
+  user-select: none;
 }
 
-.t3-orchestrator-reasoning-choices > button[aria-pressed="true"]::before {
-  background: var(--ring);
-  box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--ring) 24%, transparent);
+.t3-orchestrator-track > * {
+  position: absolute;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.t3-orchestrator-track > i {
+  inset: .35rem 0 0;
+  background: linear-gradient(#8173df, #475fc9);
+}
+
+.t3-orchestrator-track > b {
+  inset: .86rem auto auto .51rem;
+  width: .28rem;
+  height: .28rem;
+  background: color-mix(in srgb, var(--foreground) 32%, transparent);
+}
+
+.t3-orchestrator-track > em {
+  inset: .45rem auto auto .1rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  background: #fafafa;
+  box-shadow: 0 1px 4px #0005, 0 0 0 1px #0001;
 }
 
 .t3-orchestrator-settings .t3-orchestrator-picker-results > button > span {
@@ -444,28 +478,59 @@
   }
 }
 
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .t3-orchestrator-controls button,
-  .t3-orchestrator-settings button {
-    transition: transform 120ms cubic-bezier(.23, 1, .32, 1), background-color 120ms ease;
+@media (hover: hover) and (pointer: fine) {
+  .t3-orchestrator-disclosure > summary:hover {
+    background: color-mix(in srgb, var(--foreground) 4%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .t3-orchestrator-controls button:not(:focus-visible),
+  .t3-orchestrator-settings button:not(:focus-visible) {
+    transition: transform 120ms cubic-bezier(.23, 1, .32, 1);
   }
 
-  .t3-orchestrator-controls button:active:not(:focus-visible),
-  .t3-orchestrator-settings button:active:not(:focus-visible) {
+  .t3-orchestrator-controls button:enabled:active:not(:focus-visible),
+  .t3-orchestrator-settings button:enabled:active:not(:focus-visible) {
     transform: scale(.97);
   }
 
-  .t3-orchestrator-disclosure[data-pointer-motion="true"] .t3-orchestrator-disclosure-chevron {
-    transition: transform 150ms var(--orchestrator-ease-out);
+  .t3-orchestrator-disclosure[data-pointer-motion="true"]::details-content {
+    interpolate-size: allow-keywords;
+    transition: block-size 200ms var(--orchestrator-ease-out), opacity 200ms var(--orchestrator-ease-out),
+      content-visibility 200ms allow-discrete;
   }
 
-  .t3-orchestrator-disclosure[data-pointer-motion="true"][open] .t3-orchestrator-disclosure-content,
+  .t3-orchestrator-disclosure[data-pointer-motion="true"] .t3-orchestrator-disclosure-chevron {
+    transition: transform 200ms var(--orchestrator-ease-out);
+  }
+
+  button[data-pointer-motion="true"] > .t3-orchestrator-chevron {
+    transition: transform 150ms cubic-bezier(.23, 1, .32, 1);
+  }
+
+  .t3-orchestrator-picker[data-pointer-motion="true"] .t3-orchestrator-track > :is(i, em) {
+    transition: transform var(--orchestrator-duration) var(--orchestrator-move);
+  }
+
+  .t3-orchestrator-picker[data-pointer-motion="true"] .t3-orchestrator-track:active > :is(i, em) {
+    transition: none;
+  }
+
   .t3-orchestrator-picker[data-pointer-motion="true"] {
-    transition: transform 160ms var(--orchestrator-ease-out), opacity 160ms var(--orchestrator-ease-out);
+    transition: transform var(--orchestrator-duration) var(--orchestrator-ease-out),
+      opacity var(--orchestrator-duration) var(--orchestrator-ease-out);
     @starting-style {
       opacity: .35;
       transform: translateY(-.25rem);
     }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t3-orchestrator-picker[data-pointer-motion="true"] {
+    transition: opacity 120ms ease;
+    @starting-style { opacity: .6; }
   }
 }
 

@@ -110,6 +110,45 @@ function choiceButtons(label, choices, value, onSelect, className) {
     }, choice.label)));
 }
 
+function effortChoices(label, items, value, select) {
+  const index = items.findIndex((item) => item.value === value);
+  const step = (i) => `translateY(calc(${i} * var(--orchestrator-step)))`;
+  const offset = step(index);
+  // Buttons are the keyboard controls. The rail adds direct pointer scrubbing.
+  function scrub(event) {
+    const rail = event.currentTarget;
+    if (!rail.hasPointerCapture(event.pointerId)) return;
+    const rect = rail.getBoundingClientRect();
+    const row = Math.floor((event.clientY - rect.top) * items.length / rect.height);
+    const next = items[Math.max(0, Math.min(items.length - 1, row))];
+    if (next.value !== value) select(next.value);
+  }
+  return h("div", { className: "t3-orchestrator-reasoning-choices", role: "group", "aria-label": label,
+    onKeyDown: (event) => {
+      const buttons = [...event.currentTarget.querySelectorAll("button")];
+      const at = buttons.indexOf(event.target);
+      const next = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: items.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (items[next]) {
+        buttons[next].focus();
+        select(items[next].value);
+      }
+    } },
+    h("div", { className: "t3-orchestrator-track", "aria-hidden": true,
+      onPointerDown: (event) => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        scrub(event);
+      }, onPointerMove: scrub },
+      index >= 0 && h("i", { style: { transform: offset } }),
+      items.map((item, i) => h("b", { key: item.value, style: { transform: step(i) } })),
+      index >= 0 && h("em", { style: { transform: offset } })),
+    items.map((item) => h("button", { type: "button", key: item.value, "aria-pressed": item.value === value,
+      onClick: () => select(item.value) }, item.label)));
+}
+
 function TargetPicker({ target, providers, change, close, pointerMotion }) {
   const [filter, setFilter] = React.useState("");
   const [providerFilter, setProviderFilter] = React.useState(target.instanceId);
@@ -126,15 +165,31 @@ function TargetPicker({ target, providers, change, close, pointerMotion }) {
     const ranked = reasoningOptionIds.has(option.id) && option.choices.every(({ value }) => effortOrder.includes(value));
     const items = ranked ? [...option.choices].sort((a, b) => effortOrder.indexOf(b.value) - effortOrder.indexOf(a.value)) : option.choices;
     const name = option.label ?? optionLabels[option.id] ?? option.id;
-    return h("div", { className: "t3-orchestrator-option-group", key: option.id },
+    return h("div", { className: "t3-orchestrator-option-group", key: `${target.instanceId}:${target.model}:${option.id}` },
       h("span", null, name),
-      choiceButtons(name, items, shown[option.id],
+      (reasoningOptionIds.has(option.id) ? effortChoices : choiceButtons)(name, items, shown[option.id],
         (value) => change({ ...target, options: { ...shown, [option.id]: value } }), className));
   };
   const reasoning = choices.filter((option) => reasoningOptionIds.has(option.id));
   const variants = choices.filter((option) => !reasoningOptionIds.has(option.id));
   return h("div", { className: "t3-orchestrator-picker", "aria-label": "Choose model and variants", "data-pointer-motion": pointerMotion,
-    onKeyDown: (event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } } },
+    onPointerDownCapture: (event) => { event.currentTarget.dataset.pointerMotion = "true"; },
+    onKeyDownCapture: (event) => { event.currentTarget.dataset.pointerMotion = "false"; },
+    onKeyDown: (event) => {
+      if (event.nativeEvent.isComposing) return;
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); return; }
+      const search = event.currentTarget.querySelector("input");
+      const results = [...event.currentTarget.querySelectorAll(".t3-orchestrator-picker-results button")];
+      const at = results.indexOf(event.target);
+      if (event.target !== search && at < 0) return;
+      if (event.key === "Enter" && event.target === search) {
+        event.preventDefault();
+        results[0]?.click();
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        (event.key === "ArrowDown" ? results[at + 1] : results[at - 1] ?? search)?.focus();
+      }
+    } },
     h("div", { className: "t3-orchestrator-picker-main" },
       choiceButtons("Model providers", [{ value: "", label: "All providers" }, ...providers.map((provider) => ({
         value: providerId(provider), label: providerLabel(provider),
@@ -204,10 +259,11 @@ function PresetTable({ lanes, catalog, edit }) {
             h("td", null, edit
               ? h("button", { type: "button", "aria-expanded": isOpen, "aria-label": `Choose model for ${label}`,
                 className: "t3-orchestrator-model-trigger", onClick: (event) => {
+                  event.currentTarget.dataset.pointerMotion = String(event.detail > 0);
                   pickerTrigger.current = event.currentTarget;
                   pickerMotion.current = event.detail > 0;
                   setPicker(isOpen ? null : key);
-                } }, model ? modelLabel(model) : target.model, h("span", { "aria-hidden": true }, "⌄"))
+                } }, model ? modelLabel(model) : target.model, h("span", { className: "t3-orchestrator-chevron", "aria-hidden": true }))
               : model?.name ?? model?.label ?? target.model),
             h("td", null, controls((id) => reasoningOptionIds.has(id))),
             h("td", null, controls((id) => !reasoningOptionIds.has(id))),

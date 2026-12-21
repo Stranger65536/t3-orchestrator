@@ -29,6 +29,7 @@ function ThreadControls({ chat, bridge, thread }) {
   async function openMenu(event, field, items) {
     const trigger = event.currentTarget;
     const { left, bottom } = trigger.getBoundingClientRect();
+    if (trigger.dataset) trigger.dataset.pointerMotion = String(event.detail > 0);
     setMenu(field);
     try {
       const id = await host.contextMenu(items, { x: left, y: bottom + 4 });
