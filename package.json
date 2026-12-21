@@ -1,9 +1,10 @@
 {
   "name": "t3-orchestrator",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "release": "python tools/release.py"
   },
   "engines": {
     "node": ">=22"

@@ -196,7 +196,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     throw new Error("No supported desktop terminal found. Install a terminal to display installation progress.");
   }
 
-  async function identifyInstall() {
+  async function identifyInstall(forInstall = true) {
     const platform = process.platform;
     let archive, bundle, plist, executable, terminal;
     if (platform === "darwin") {
@@ -218,8 +218,10 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       if (path.basename(basename) !== basename) throw new Error("Invalid T3EX executable name.");
       executable = path.join(bundle, "Contents", "MacOS", basename);
       archive = path.join(bundle, "Contents", "Resources", "app.asar");
-      await fsp.access(plist, fs.constants.W_OK);
-      await fsp.access(path.dirname(bundle), fs.constants.W_OK);
+      if (forInstall) {
+        await fsp.access(plist, fs.constants.W_OK);
+        await fsp.access(path.dirname(bundle), fs.constants.W_OK);
+      }
     } else {
       let root;
       if (platform === "win32" && process.arch === "x64" && process.env.LOCALAPPDATA) {
@@ -234,7 +236,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
         );
         executable = path.join(root, "app", "t3code");
         archive = path.join(root, "app", "resources", "app.asar");
-        terminal = await findTerminal();
+        if (forInstall) terminal = await findTerminal();
       } else throw new Error("This platform is outside the supported T3EX patch targets.");
       const marker = await readJson(path.join(root, "t3-extensions.json"));
       if (marker?.id !== "local.t3-extensions.app" || marker.t3Version !== patch.t3Version) {
@@ -249,7 +251,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     ) {
       throw new Error("The installed archive path is outside the supported patch target.");
     }
-    await fsp.access(path.dirname(archive), fs.constants.W_OK);
+    if (forInstall) await fsp.access(path.dirname(archive), fs.constants.W_OK);
     return {
       archive,
       executable,
@@ -346,11 +348,13 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     if (active && !checkingLaunch)
       return { state: "scheduled", step: "launch", message: "Opening the installer window." };
     if (t3x.delegation?.version === 1) {
-      if (previous?.state === "error" && previous.canSync) return previous;
       const info = await identifyInstall();
       if (patch.upgrades.some(u => info.digest === u.before))
         return { state: "installable", canInstall: true, message: "Resolver update required." };
-      const restoration = info.digest === patch.after && (await restoreBackup(info));
+      if (info.digest !== patch.after)
+        return { state: "unsupported", message: "Unrecognized resolver. Restore a supported T3EX build." };
+      if (previous?.state === "error" && previous.canSync) return previous;
+      const restoration = await restoreBackup(info);
       if (previous?.state === "error") return { ...previous, canRestore: Boolean(restoration) };
       return {
         state: "ready",
@@ -536,7 +540,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
   let verified;
   async function compatible() {
     try {
-      verified ??= identifyInstall().then((info) => info.digest === patch.after);
+      verified ??= identifyInstall(false).then((info) => info.digest === patch.after);
       const ok = await verified;
       if (!ok) verified = null;
       return ok;

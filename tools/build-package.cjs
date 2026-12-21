@@ -2,106 +2,68 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
-
-const project = path.resolve(__dirname, "..");
-const host = path.resolve(project, "../t3code-extensions");
-const { readAsar, findOne, sha256, checkModuleSyntax } = require(path.join(host, "lib/asar.cjs"));
-const { serverPatch } = require(path.join(host, "lib/patch-server.cjs"));
-const official = path.join(process.env.LOCALAPPDATA, "Programs/t3code/resources/server.asar");
-const installed = path.join(process.env.LOCALAPPDATA, "Programs/T3 Code Extensions/resources/server.asar");
-const baseline = process.argv[2] || installed;
-const beforeHash = "4d54248f97fef93bf65de5536e1043ed13d0b4bc8b20b0a4bff77f25579c7cbd";
-const base = readAsar(baseline);
-const stock = readAsar(official);
-const key = findOne(stock, serverPatch.targetRegex, serverPatch.label);
-const original = stock.read(key);
-assert.equal(sha256(original), serverPatch.originalHash, "Expected the official T3 Code 0.1.17 backend.");
-const current = base.read(key);
-const legacy = serverPatch.apply(original.toString("utf8"));
+const { readAsar, sha256, checkModuleSyntax } = require("./t3ex/asar.cjs");
 const { upgradeResolver } = require("./resolver.cjs");
-const after = upgradeResolver(legacy);
-checkModuleSyntax(Buffer.from(after), key);
-const installedCode = current.toString("utf8");
-const afterHash = sha256(after);
-let patch;
-if (sha256(current) === beforeHash) {
-  const region = (text, start, end) => {
-    const a = text.indexOf(start);
-    const b = text.indexOf(end, a);
-    assert(a >= 0 && b > a, "Missing backend patch anchors.");
-    return text.slice(a, b);
+const pin = require("./t3ex/inputs.json");
+const project = path.resolve(__dirname, "..");
+const read = file => fs.readFileSync(path.join(project, file), "utf8").replaceAll("\r\n", "\n");
+
+function makePatch() {
+  assert.equal(sha256(JSON.stringify(pin)), "90cdde3a8be8b7f0405e350a8b9e725d8983aff6bf60370fbb9ad7abe06b2557",
+    "Verify all T3EX input fingerprints before updating the release pin");
+  const to = upgradeResolver(pin.prior[0].delegate);
+  assert.equal(sha256(to), "80cd1f74ea7be24a7c6da01e2c37be00503f6f214bc474b9f72524983eb24ff3",
+    "Resolver changed. Reverify the output against the stock archive.");
+  return {
+    t3Version: pin.t3Version, key: pin.key, before: pin.before, after: pin.after,
+    edits: [{from:pin.stockDelegate,to}, {from:pin.stockHost,to:pin.managedHost}],
+    upgrades: pin.prior.map(({before,delegate}) => ({before,edits:[{from:delegate,to}]})),
   };
-  const regions = [
-    ["delegateTask:U(`OrchestratorMcpService.delegateTask`)", "taskStatus:U(`OrchestratorMcpService.taskStatus`)"],
-    ["/* T3X_SERVER_HOST_V1 */", "globalThis.__t3xServer ??="],
-  ];
-  const edits = regions.map(([start, end]) => ({
-    from: region(installedCode, start, end),
-    to: region(after, start, end),
-  }));
-  assert.equal(
-    edits.reduce((code, edit) => code.replace(edit.from, () => edit.to), installedCode),
-    after
-  );
-  patch = { t3Version: "0.1.17", key, before: beforeHash, after: afterHash, edits };
-} else {
-  // Once this machine is patched, use its verified rollback archive as the input.
-  throw new Error("Pass the verified pre-patch T3EX server.asar backup as the first argument.");
 }
 
-const priorHash = "86ac9f5b72597331503d029f2cdaf731fe0b4bb998096fc87323a16f8de8a8ac";
-const anchor = "delegateTask:U(`OrchestratorMcpService.delegateTask`)";
-const end = "taskStatus:U(`OrchestratorMcpService.taskStatus`)";
-const section = (code) => code.slice(code.indexOf(anchor), code.indexOf(end, code.indexOf(anchor)));
-patch.upgrades = [{ before: sha256(legacy), edits: [{from:section(legacy),to:section(after)}] }];
-const existing = [
-  installed,
-  ...fs
-    .readdirSync(path.dirname(installed))
-    .filter((name) => /^server\.asar\.t3-orchestrator-.*\.backup$/.test(name))
-    .map((name) => path.join(path.dirname(installed), name)),
-];
-for (const file of existing) {
-  const previous = readAsar(file).read(key);
-  if (sha256(previous) !== priorHash) continue;
-  const text = previous.toString("utf8");
-  const anchor = "delegateTask:U(`OrchestratorMcpService.delegateTask`)";
-  const end = "taskStatus:U(`OrchestratorMcpService.taskStatus`)";
-  const section = (code) => code.slice(code.indexOf(anchor), code.indexOf(end, code.indexOf(anchor)));
-  const edits = [{ from: section(text), to: section(after) }];
-  assert.equal(
-    text.replace(edits[0].from, () => edits[0].to),
-    after
-  );
-  patch.upgrades.push({ before: priorHash, edits });
-  break;
+function apply(code, edits) {
+  for (const {from,to} of edits) {
+    assert(code.includes(from) && code.indexOf(from) === code.lastIndexOf(from), "Expected one patch anchor");
+    code = code.replace(from, () => to);
+  }
+  return code;
 }
-const archiveSource = fs.readFileSync(path.join(host, "lib/asar.cjs"), "utf8");
-const helpers = archiveSource.slice(
-  archiveSource.indexOf("const BLOCK_SIZE"),
-  archiveSource.indexOf("/** 用 node --check")
-);
-const patcher = fs.readFileSync(path.join(__dirname, "patcher.mjs"), "utf8");
-const worker = fs.readFileSync(path.join(__dirname, "install-hook.ps1"), "utf8");
-const launcher = fs.readFileSync(path.join(__dirname, "launch-hook.ps1"), "utf8");
-const posix = fs.readFileSync(path.join(__dirname, "install-hook-posix.cjs"), "utf8");
-const server = fs.readFileSync(path.join(project, "server.mjs"), "utf8");
-const out = path.join(project, "dist", "package");
-fs.mkdirSync(out, { recursive: true });
-for (const file of ["plugin.json", "routing.js", "composer.js", "menus.js", "settings.js", "web.js", "styles.css"]) {
-  fs.copyFileSync(path.join(project, file), path.join(out, file));
+
+function verifyArchive(file, patch) {
+  const stock = readAsar(file).read(patch.key).toString("utf8");
+  assert.equal(sha256(stock), patch.before, "Provide a verified pre-hook T3EX archive");
+  const expected = apply(stock, patch.edits);
+  assert.equal(sha256(expected), patch.after);
+  checkModuleSyntax(Buffer.from(expected), patch.key);
+  for (const upgrade of patch.upgrades) {
+    const prior = apply(expected, upgrade.edits.map(({from,to}) => ({from:to,to:from})));
+    assert.equal(sha256(prior), upgrade.before);
+    assert.equal(apply(prior, upgrade.edits), expected);
+  }
 }
-const moduleSource = [
-  patcher,
-  helpers,
-  "const HOOK_PATCH = " + JSON.stringify(patch) + ";",
-  "const HOOK_HELPER = " + JSON.stringify(worker) + ";",
-  "const HOOK_LAUNCHER = " + JSON.stringify(launcher) + ";",
-  "const HOOK_POSIX = " + JSON.stringify(posix) + ";",
-  server,
-]
-  .join("\n")
-  .replaceAll("\r\n", "\n");
-checkModuleSyntax(Buffer.from(moduleSource), "packaged server.mjs");
-fs.writeFileSync(path.join(out, "server.mjs"), moduleSource);
-console.log("Built verified patch package in dist/package.");
+
+function build(archive) {
+  const patch = makePatch();
+  if (archive) verifyArchive(archive, patch);
+  const helpers = read("tools/t3ex/asar.cjs").split("// BEGIN ASAR HELPERS\n")[1].split("// END ASAR HELPERS")[0];
+  const server = [
+    read("tools/patcher.mjs"), helpers,
+    "const HOOK_PATCH = " + JSON.stringify(patch) + ";",
+    "const HOOK_HELPER = " + JSON.stringify(read("tools/install-hook.ps1")) + ";",
+    "const HOOK_LAUNCHER = " + JSON.stringify(read("tools/launch-hook.ps1")) + ";",
+    "const HOOK_POSIX = " + JSON.stringify(read("tools/install-hook-posix.cjs")) + ";",
+    read("server.mjs"),
+    "/*\n" + read("tools/t3ex/LICENSE") + "*/",
+  ].join("\n");
+  checkModuleSyntax(Buffer.from(server), "packaged server.mjs");
+  const out = path.join(project, "dist/package");
+  fs.mkdirSync(out,{recursive:true});
+  const manifest = JSON.parse(read("plugin.json"));
+  assert.equal(manifest.version, JSON.parse(read("package.json")).version);
+  for (const file of ["plugin.json", ...manifest.entries.web, ...manifest.entries.styles])
+    fs.writeFileSync(path.join(out,file), read(file));
+  fs.writeFileSync(path.join(out,manifest.entries.server),server);
+}
+
+if (require.main === module) build(process.argv[2]);
+module.exports = { makePatch, verifyArchive };

@@ -311,9 +311,10 @@ function quotaExhausted(target, provider, model, now = Date.now()) {
 
 function selectionFor(target, previous) {
   const options = new Map(
-    modelKey(target) === modelKey(previous) ? previous.options?.map((o) => [o.id, o.value]) : []
+    modelKey(target) === modelKey(previous)
+      ? previous.options?.filter(o => threadOptionIds.has(o.id)).map(o => [o.id, o.value])
+      : []
   );
-  for (const id of ["serviceTier", "speed", "fast", "fastMode", "variant", "reasoningEffort", "effort"]) options.delete(id);
   for (const [id, value] of Object.entries(target.options)) options.set(id, value);
   return {
     instanceId: target.instanceId,

@@ -258,13 +258,13 @@ async function install() {
   step = "replace";
   report("scheduled", "[3/4] Replacing the archive and saving a rollback copy.");
   if ((await digest(job.archive)) !== job.originalHash) throw new Error("T3EX changed after verification.");
-  if (mac) fs.copyFileSync(job.plist, job.backup + ".plist", fs.constants.COPYFILE_EXCL);
+  if (mac && !job.offline) fs.copyFileSync(job.plist, job.backup + ".plist", fs.constants.COPYFILE_EXCL);
   fs.copyFileSync(job.archive, job.backup, fs.constants.COPYFILE_EXCL);
   fs.chmodSync(job.stage, fs.statSync(job.archive).mode & 0o777);
   fs.renameSync(job.stage, job.archive);
   swapped = true;
   if ((await digest(job.archive)) !== job.stagedHash) throw new Error("The installed archive failed verification.");
-  if (mac) {
+  if (mac && !job.offline) {
     run("/usr/libexec/PlistBuddy", [
       "-c",
       "Set :ElectronAsarIntegrity:Resources/app.asar:hash " + job.headerHash,
@@ -300,7 +300,7 @@ install()
       try {
         if ((await digest(job.backup)) !== job.originalHash) throw new Error("Backup verification failed.");
         fs.renameSync(job.backup, job.archive);
-        if (mac) {
+        if (mac && !job.offline) {
           fs.renameSync(job.backup + ".plist", job.plist);
           sign();
         }

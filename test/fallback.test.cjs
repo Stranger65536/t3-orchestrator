@@ -13,6 +13,8 @@ const provider = {instanceId:"codex",models:[{id:"sol",options:[
 
 test("row identity survives native conversion while usage blocks apply across variants",()=>{
   assert.equal(api.rowKey(fast), api.rowKey(api.selectionFor(fast)));
+  const previous = {...fast, options:[{id:"agent",value:"build"},{id:"responseMode",value:"concise"}]};
+  assert.equal(api.rowKey(api.selectionFor(fast,previous)),api.rowKey(fast));
   const blocks = new Map([[api.blockKey(fast,{class:"usage_limit"}),1000]]);
   assert.equal(api.rowAvailable(standard,new Set(),blocks,999),false);
   assert.equal(api.rowAvailable(standard,new Set(),blocks,1000),true);
@@ -71,4 +73,42 @@ test("bundled project checks reject disabled primaries and scoped model quotas b
   assert.throws(()=>invoke(false),/provider_unavailable/);
   assert.equal(invoke(true).done,true);
   assert.throws(()=>invoke(true,{...provider,models:[{id:"sol",usageLimits:{windows:[{usedPercent:100}]}}]}),/provider_unavailable/);
+});
+
+test("packaged resolver runs all 19 role chains, skips a disabled project provider and recovers",()=>{
+  const {makePatch}=require("../tools/build-package.cjs");
+  const body=makePatch().edits[0].to;
+  const start=body.indexOf('U("T3EX.resolveDelegation")');
+  const end=body.indexOf(",y=yield*resolveRuntimeMode",start);
+  assert.ok(start>0 && end>start);
+  // Interpret just the pinned generator. Keep native target resolution and
+  // project access as the two adapters, with no live child launches.
+  const resolve=compileFunction("return "+body.slice(start,end),
+    ["U","gc","failure$2","parentWorkspaceCwd","resolveTargetRechecking","s","r","f","g","t3xRoute"]);
+  const effect=run=>({
+    *[Symbol.iterator](){return run()},
+    pipe(op){return op(this)}
+  });
+  const U=()=>gen=>(...args)=>effect(()=>gen(...args).next().value);
+  const gc=(match,fallback)=>task=>effect(()=>{
+    try{return task[Symbol.iterator]().next().value}
+    catch(error){if(!match(error))throw error;return fallback()[Symbol.iterator]().next().value}
+  });
+  const failure=(code,message)=>effect(()=>{throw {code,message}});
+  const {delegationPolicy,presets}=compileFunction(code+"\nreturn {delegationPolicy,presets}",["host"])({register(){},settings(){}});
+  const routes=Object.values(delegationPolicy("mixed-claude-codex",presets).roles);
+  assert.equal(routes.length,19);
+  for(const targets of routes) for(const enabled of [false,true]){
+    const selected=[];
+    const result=resolve(U,gc,failure,()=>effect(()=>"/repo"),({target})=>effect(()=>{
+      selected.push(target.providerInstanceId);
+      return {modelSelection:{instanceId:target.providerInstanceId,model:target.model,options:target.options}};
+    }),{thread:{projectId:"p"}},{
+      isProviderInstanceEnabledForProject:({instanceId})=>effect(()=>enabled||instanceId!==targets[0].providerInstanceId)
+    },targets.map(t=>({instanceId:t.providerInstanceId})),false,{targets})[Symbol.iterator]().next().value;
+    const expected=targets[enabled?0:1];
+    assert.deepEqual(selected,[expected.providerInstanceId]);
+    assert.equal(result.modelSelection.model,expected.model);
+    assert.deepEqual(Object.fromEntries(result.modelSelection.options.map(o=>[o.id,o.value])),expected.options);
+  }
 });

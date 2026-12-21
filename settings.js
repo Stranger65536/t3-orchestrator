@@ -733,6 +733,7 @@ function DelegationSettings() {
       };
     if (patch.state === "installable" && patch.canInstall)
       return { kind: "pending", action: "install", message: patch.message };
+    if (patch.state === "unsupported") return { kind: "error", message: patch.message };
     if (readyHook(status)) {
       const verified = await host.server.call("delegation.status", scope);
       return JSON.stringify(verified.policy) === JSON.stringify(policy)
@@ -917,7 +918,9 @@ function PresetSettings({ ui } = {}) {
       const latest = host.storage.get(presetStorageKey, presets);
       if (latest[id] !== entry) throw new Error("This preset changed. Reopen it before removing.");
       await clearPresetThreads(id, keys);
-      const remaining = { ...latest };
+      const fresh = host.storage.get(presetStorageKey, presets);
+      if (fresh[id] !== entry) throw new Error("This preset changed. Reopen it before removing.");
+      const remaining = { ...fresh };
       delete remaining[id];
       await host.storage.set(presetStorageKey, remaining);
       setNotice(`Removed ${entry.label}.`);
