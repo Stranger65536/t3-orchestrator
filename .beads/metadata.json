@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "t3_orchestrator",
+  "project_id": "2e15a8bc-a14d-4371-9d74-6cfc5d6bff02"
+}
