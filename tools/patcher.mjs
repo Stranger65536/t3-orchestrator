@@ -157,7 +157,6 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
   const statusPath = path.join(t3x.dataDir, "hook-install-status.json");
   const logPath = path.join(t3x.dataDir, "hook-installer.log");
   let active;
-  let pending;
   let finishing;
   async function localEnvironment(scope) {
     const parent = path.resolve(t3x.dataDir, "../../..");
@@ -188,7 +187,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
 
   async function identifyInstall() {
     const platform = process.platform;
-    let app, archive, bundle, plist, executable, terminal;
+    let archive, bundle, plist, executable, terminal;
     if (platform === "darwin") {
       bundle = path.join(os.homedir(), "Applications", "T3 Code Extensions.app");
       plist = path.join(bundle, "Contents", "Info.plist");
@@ -207,7 +206,6 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       const basename = read("CFBundleExecutable");
       if (path.basename(basename) !== basename) throw new Error("Invalid T3EX executable name.");
       executable = path.join(bundle, "Contents", "MacOS", basename);
-      app = bundle;
       archive = path.join(bundle, "Contents", "Resources", "app.asar");
       await fsp.access(plist, fs.constants.W_OK);
       await fsp.access(path.dirname(bundle), fs.constants.W_OK);
@@ -215,7 +213,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       let root;
       if (platform === "win32" && process.arch === "x64" && process.env.LOCALAPPDATA) {
         root = path.join(process.env.LOCALAPPDATA, "Programs", "T3 Code Extensions");
-        app = executable = path.join(root, "T3 Code Extensions.exe");
+        executable = path.join(root, "T3 Code Extensions.exe");
         archive = path.join(root, "resources", "server.asar");
       } else if (platform === "linux" && ["x64", "arm64"].includes(process.arch)) {
         const data = process.env.XDG_DATA_HOME?.trim();
@@ -223,7 +221,6 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
           data && path.isAbsolute(data) ? data : path.join(os.homedir(), ".local", "share"),
           "t3code-extensions"
         );
-        app = path.join(root, "launch.sh");
         executable = path.join(root, "app", "t3code");
         archive = path.join(root, "app", "resources", "app.asar");
         terminal = await findTerminal();
@@ -244,7 +241,6 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     await fsp.access(path.dirname(archive), fs.constants.W_OK);
     return {
       archive,
-      app,
       executable,
       bundle,
       plist,
@@ -307,31 +303,44 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     return finishing;
   }
 
-  async function status(scope) {
+  async function status(scope, checkingLaunch = false) {
     await localEnvironment(scope);
     await resume();
     const [job, previous] = await Promise.all([readJson(planPath), readJson(statusPath)]);
-    const timedOut = previous?.step === "launch" && !previous.workerStarted ? 15000 : 90000;
-    if (previous?.state === "scheduled" && !active && Date.now() - job?.startedAt > timedOut) {
+    let interruptedWorker = false;
+    if (previous?.state === "scheduled" && previous.workerPid) {
+      try {
+        process.kill(previous.workerPid, 0);
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error;
+        interruptedWorker = true;
+      }
+    }
+    const launchTimedOut = !previous?.workerStarted && Date.now() - job?.startedAt > 15000;
+    if (previous?.state === "scheduled" && (!active || checkingLaunch) &&
+        (interruptedWorker || launchTimedOut)) {
       const interrupted = {
         state: "error",
         step: previous.step ?? "launch",
-        message: previous.workerStarted
+        message: previous.step === "confirm" ? "The installer window closed. Open the installer again." :
+          previous.workerStarted
           ? "The installer stopped before completing this step. Retry installation."
           : "The desktop did not open the installer window. Retry installation.",
       };
       await writeJson(statusPath, interrupted);
-      return { ...interrupted, canInstall: true };
+      return { ...interrupted, canInstall: job?.operation === "install", canRestore: job?.operation === "restore" };
     }
     if (previous?.state === "scheduled") return previous;
-    if (active) return { state: "scheduled", step: "prepare", message: "Preparing the patch archive." };
+    if (active && !checkingLaunch)
+      return { state: "scheduled", step: "launch", message: "Opening the installer window." };
     if (t3x.delegation?.version === 1) {
       if (previous?.state === "error" && previous.canSync) return previous;
       const info = await identifyInstall();
       const restoration = info.digest === patch.after && (await restoreBackup(info));
+      if (previous?.state === "error") return { ...previous, canRestore: Boolean(restoration) };
       return {
         state: "ready",
-        step: previous?.step,
+        step: previous?.state === "ready" ? previous.step : undefined,
         canRestore: Boolean(restoration),
         message: "Backend hook is available.",
       };
@@ -351,7 +360,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       : {
           state: "installable",
           canInstall: true,
-          step: previous?.step,
+          step: previous?.state === "ready" ? previous.step : undefined,
           message: previous?.message === "Stock T3EX archive restored." ? previous.message : "Patch required.",
         };
   }
@@ -377,47 +386,21 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     return null;
   }
 
-  async function preview({ scope, operation }) {
+  async function install({ scope, policy, operation }) {
     await localEnvironment(scope);
     if (operation !== "install" && operation !== "restore") throw new Error("Unknown archive operation.");
-    const info = await identifyInstall();
-    const expected = operation === "restore" ? patch.after : patch.before;
-    if (info.digest !== expected) throw new Error("The installed T3EX archive does not match this operation.");
-    const restoration = operation === "restore" ? await restoreBackup(info) : null;
-    if (operation === "restore" && !restoration) throw new Error("No verified pre-hook backup is available.");
-    const token = ".t3-orchestrator-" + randomUUID();
-    const base = info.bundle ? info.bundle + ".app-asar" : info.archive;
-    const backup = base + token + ".backup";
-    const details = { token, scope, operation, info, restoration, backup, createdAt: Date.now() };
-    pending = details;
-    return {
-      token,
-      archive: info.archive,
-      backup,
-      restoreSource: restoration?.source,
-      metadataBackup: info.plist ? backup + ".plist" : null,
-    };
-  }
-
-  async function install({ scope, policy, token }) {
     if (active) throw new Error("An archive operation is already running.");
-    await localEnvironment(scope);
-    const approved = pending;
-    if (
-      !approved ||
-      approved.token !== token ||
-      Date.now() - approved.createdAt > 300000 ||
-      JSON.stringify(approved.scope) !== JSON.stringify(scope)
-    )
-      throw new Error("Check and confirm the archive operation again.");
-    pending = null;
     const run = (async () => {
+      if ((await status(scope, true)).state === "scheduled") throw new Error("An installer window is already open.");
       const info = await identifyInstall();
-      if (info.archive !== approved.info.archive || info.digest !== approved.info.digest)
-        throw new Error("The backend changed after confirmation.");
-      const suffix = approved.token;
-      const backup = approved.backup;
-      const stage = backup.slice(0, -".backup".length) + ".pending";
+      const expected = operation === "restore" ? patch.after : patch.before;
+      if (info.digest !== expected) throw new Error("The installed T3EX archive does not match this operation.");
+      const restoration = operation === "restore" ? await restoreBackup(info) : null;
+      if (operation === "restore" && !restoration) throw new Error("No verified pre-hook backup is available.");
+      const suffix = ".t3-orchestrator-" + randomUUID();
+      const base = info.bundle ? info.bundle + ".app-asar" : info.archive;
+      const backup = base + suffix + ".backup";
+      const stage = base + suffix + ".pending";
       const helper = path.join(t3x.dataDir, "install-hook.ps1");
       const launcher = path.join(t3x.dataDir, "launch-hook.ps1");
       const launchPlan = path.join(t3x.dataDir, "install" + suffix + ".json");
@@ -439,9 +422,9 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
           ...info,
           stage,
           backup,
-          operation: approved.operation,
-          restoreSource: approved.restoration?.source,
-          restoreHash: approved.restoration?.hash,
+          operation,
+          restoreSource: restoration?.source,
+          restoreHash: restoration?.hash,
           moduleUrl: import.meta.url,
           prepareFile: path.join(t3x.dataDir, "prepare-hook.cjs"),
           status: statusPath,
@@ -491,7 +474,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
             if (code === 0) return;
             void (async () => {
               const current = await readJson(statusPath);
-              if (current?.state !== "scheduled") return;
+              if (current?.state !== "scheduled" || (await readJson(planPath))?.token !== suffix) return;
               const logText = (await fsp.readFile(logPath, "utf8")).trim().slice(0, 400);
               await writeJson(statusPath, {
                 state: "error",
@@ -521,13 +504,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     } finally {
       active = null;
     }
-    return (
-      (await readJson(statusPath)) ?? {
-        state: "scheduled",
-        step: "launch",
-        message: "Opening the installer window.",
-      }
-    );
+    return await readJson(statusPath);
   }
 
   async function applied() {
@@ -535,5 +512,5 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     if (previous?.canSync) await writeJson(statusPath, { state: "ready", message: "Preset applied." });
   }
 
-  return { status, preview, install, resume, applied };
+  return { status, install, resume, applied };
 }

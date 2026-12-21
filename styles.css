@@ -574,15 +574,19 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 }
 
 .t3o-notice-mount:empty { display:none }
+[data-chat-composer-stack]:has(.t3-orchestrator-mount) > .z-10 >
+  [aria-hidden="true"]:last-child[class*="safe-area-inset-bottom"] {
+  height: calc(env(safe-area-inset-bottom) + .4rem);
+}
 .t3o-notice-mount {
   box-sizing: border-box;
   flex: 0 0 auto;
   width: 100%;
   min-width: 0;
-  padding: .55rem .75rem .4rem;
+  padding: .35rem .75rem .15rem;
 }
 .t3o-notice {
-  padding: .45rem .75rem;
+  padding: .3rem .65rem;
   border: 1px solid var(--border);
   border-radius: .75rem;
   background: color-mix(in srgb, var(--foreground) 3%, var(--background));
@@ -676,5 +680,3 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 .t3o-install-progress li[data-phase="Running"] { color: var(--foreground); font-weight: 500; }
 .t3o-install-progress li[data-phase="Complete"] > :last-child { color: var(--success, #59c698); }
 .t3o-install-progress li[data-phase="Failed"] > :last-child { color: var(--destructive, #ed777c); }
-.t3o-confirm-paths { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:.3rem .65rem; margin:0; }
-.t3o-confirm-paths dd { margin:0; overflow-wrap:anywhere; color:var(--muted-foreground); }

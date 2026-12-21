@@ -4,13 +4,16 @@ const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { execFileSync, spawn } = require("node:child_process");
 const readline = require("node:readline/promises");
+const { TextDecoder } = require("node:util");
 const file = process.argv[2];
 let job = JSON.parse(fs.readFileSync(file, "utf8"));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const mac = process.platform === "darwin";
-let step = "prepare";
+let step = "launch";
 let swapped = false;
 let closed = false;
+let restarted = false;
+let launch;
 
 function current() {
   return !job.token || JSON.parse(fs.readFileSync(job.activePlan, "utf8")).token === job.token;
@@ -25,7 +28,9 @@ function show(message, color = 36) {
 function report(state, message) {
   if (!current()) throw new Error("This installer attempt was superseded.");
   const temp = job.status + ".worker";
-  fs.writeFileSync(temp, JSON.stringify({ state, message, step, workerStarted: true }), { mode: 0o600 });
+  fs.writeFileSync(temp, JSON.stringify({ state, message, step, workerStarted: true, workerPid: process.pid }), {
+    mode: 0o600,
+  });
   fs.renameSync(temp, job.status);
   show(message, state === "error" ? 31 : 36);
 }
@@ -57,17 +62,102 @@ function run(command, args) {
   return execFileSync(command, args, { encoding: "utf8", timeout: 45000 }).trim();
 }
 
+function readMacLaunch(pid) {
+  // KERN_PROCARGS2 returns argc, the executable path, padding, argv and envp.
+  const bytes = execFileSync("/usr/bin/ruby", ["-rfiddle", "-e", `
+    call = Fiddle::Function.new(Fiddle::Handle::DEFAULT["sysctl"],
+      [1, 4, 1, 1, 1, Fiddle::TYPE_SIZE_T], 4)
+    mib = [1, 49, Integer(ARGV.fetch(0))].pack("i!*")
+    argmax = Integer(IO.popen(["/usr/sbin/sysctl", "-n", "kern.argmax"], &:read))
+    size = [argmax].pack("J")
+    buffer = "\\0".b * argmax
+    abort "Could not capture the macOS launch parameters." unless call.call(mib, 3, buffer, size, 0, 0) == 0
+    STDOUT.binmode
+    STDOUT.write(buffer.byteslice(0, size.unpack1("J")))
+  `, String(pid)], { timeout: 5000, maxBuffer: 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+  const argc = bytes.readInt32LE(0);
+  const end = bytes.indexOf(0, 4);
+  if (argc < 1 || end < 4) throw new Error("macOS returned an incomplete T3EX launch.");
+  let start = end + 1;
+  while (bytes[start] === 0) start++;
+  const items = splitLaunchBytes(bytes.subarray(start));
+  if (items.length < argc) throw new Error("macOS returned an incomplete T3EX argument list.");
+  const cwd = execFileSync("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn0"], { timeout: 5000 });
+  const cwdField = splitLaunchBytes(cwd).find((item) => item.startsWith("n/"));
+  return {
+    executable: decodeLaunchBytes(bytes.subarray(4, end)),
+    args: items.slice(0, argc),
+    environment: items.slice(argc).filter(Boolean),
+    cwd: cwdField?.slice(1),
+  };
+}
+
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const decodeLaunchBytes = (bytes) => decoder.decode(bytes);
+function splitLaunchBytes(bytes) {
+  const fields = decodeLaunchBytes(bytes).split("\0");
+  if (fields.at(-1) === "") fields.pop();
+  return fields;
+}
+
+function captureLaunch(pid) {
+  const proc = "/proc/" + pid;
+  const details = mac ? readMacLaunch(pid) : {
+    executable: fs.realpathSync(proc + "/exe"),
+    args: splitLaunchBytes(fs.readFileSync(proc + "/cmdline")),
+    environment: splitLaunchBytes(fs.readFileSync(proc + "/environ")),
+    cwd: fs.realpathSync(proc + "/cwd"),
+  };
+  if (details.executable !== job.executable || !details.args[0] || !details.cwd)
+    throw new Error("Could not identify the running T3EX desktop launch.");
+  const env = Object.create(null);
+  for (const entry of details.environment) {
+    const split = entry.indexOf("=");
+    const name = entry.slice(0, split);
+    if (split <= 0 || Object.hasOwn(env, name))
+      throw new Error("Could not reproduce the T3EX environment.");
+    env[name] = entry.slice(split + 1);
+  }
+  const [argv0, ...args] = details.args;
+  return { argv0, args, env, cwd: details.cwd };
+}
+
 async function openApp() {
-  const command = mac ? "/usr/bin/open" : job.app;
-  const args = mac ? [job.bundle] : [];
-  const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const proc = spawn(command, args, { stdio: "ignore", detached: true, env });
+  const { argv0, args, env, cwd } = launch;
+  const proc = spawn(job.executable, args, { argv0, cwd, env, stdio: "ignore", detached: true });
   await new Promise((resolve, reject) => {
     proc.once("spawn", resolve);
     proc.once("error", reject);
   });
   proc.unref();
+}
+
+async function confirmOperation() {
+  if (!process.stdin.isTTY) throw new Error("Open the installer in an interactive terminal.");
+  step = "confirm";
+  report("scheduled", "Waiting for confirmation in the installer terminal.");
+  show("Operation: " + job.operation);
+  show("Archive to replace: " + job.archive);
+  if (job.restoreSource) show("Restore from: " + job.restoreSource);
+  show("Backup to create: " + job.backup);
+  if (mac) show("Metadata backup: " + job.backup + ".plist");
+  show("Executable to restart: " + job.executable);
+  show("Working directory: " + launch.cwd);
+  show("1. Stage and verify the replacement archive.");
+  show("2. Close T3EX and wait for its backend to exit.");
+  show("3. Replace the archive and keep the previous one as a backup.");
+  if (mac) show("   Update the bundle metadata, re-sign the bundle and verify the signature.");
+  show("4. Relaunch with the captured arguments and environment, then verify the result.");
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await rl.question("Type YES to continue: ");
+    if (answer !== "YES") return false;
+    if (!current() || JSON.parse(fs.readFileSync(job.status, "utf8")).state !== "scheduled")
+      throw new Error("This installer attempt was superseded. Open the installer again.");
+    return true;
+  } finally {
+    rl.close();
+  }
 }
 
 function sign() {
@@ -78,19 +168,24 @@ function sign() {
 async function install() {
   if (!current()) return;
   show("T3 Orchestrator installer");
-  report("scheduled", "[1/5] Preparing and verifying the archive.");
+  if (!job.offline) {
+    launch = captureLaunch(job.desktopPid);
+    if (!(await confirmOperation())) {
+      report("cancelled", "Archive operation cancelled.");
+      return;
+    }
+  }
+  step = "prepare";
+  report("scheduled", "[1/4] Preparing and verifying the archive.");
   if (job.moduleUrl) {
     const bundled = await import(job.moduleUrl);
     await bundled.prepareExternalArchive(file);
     job = JSON.parse(fs.readFileSync(file, "utf8"));
   }
-  show("[1/5] Archive staged and verified.", 32);
-  step = "launch";
-  report("scheduled", "[2/5] Verifying the staged archive.");
   if ((await digest(job.stage)) !== job.stagedHash) throw new Error("The staged archive failed verification.");
   if (!job.offline) {
     step = "close";
-    report("scheduled", "[3/5] Closing T3EX and waiting for its backend.");
+    report("scheduled", "[2/4] Closing T3EX and waiting for its backend.");
     if (mac) {
       run("/usr/bin/codesign", ["--verify", "--deep", "--strict", job.bundle]);
       const main = run("/bin/ps", ["-p", String(job.desktopPid), "-o", "comm="]);
@@ -108,7 +203,7 @@ async function install() {
     await waitForExit(job.backendPid, 15000);
   }
   step = "replace";
-  report("scheduled", "[4/5] Replacing the archive and saving a rollback copy.");
+  report("scheduled", "[3/4] Replacing the archive and saving a rollback copy.");
   if ((await digest(job.archive)) !== job.originalHash) throw new Error("T3EX changed after verification.");
   if (mac) fs.copyFileSync(job.plist, job.backup + ".plist", fs.constants.COPYFILE_EXCL);
   fs.copyFileSync(job.archive, job.backup, fs.constants.COPYFILE_EXCL);
@@ -125,9 +220,10 @@ async function install() {
     sign();
   }
   step = "verify";
-  report("installed", "[5/5] Restarting T3EX to verify the preset.");
+  report("installed", "[4/4] Restarting T3EX with its captured launch settings.");
   if (job.offline) return;
   await openApp();
+  restarted = true;
   const deadline = Date.now() + 35000;
   do {
     await pause(600);
@@ -147,7 +243,7 @@ async function install() {
 install()
   .catch(async (error) => {
     let message = error.message;
-    if (swapped) {
+    if (swapped && !restarted) {
       try {
         if ((await digest(job.backup)) !== job.originalHash) throw new Error("Backup verification failed.");
         fs.renameSync(job.backup, job.archive);
@@ -160,7 +256,7 @@ install()
       }
     }
     if (current()) report("error", message);
-    if (closed) await openApp().catch((e) => show(e.message, 31));
+    if (closed && !restarted) await openApp().catch((e) => show(e.message, 31));
     process.exitCode = 1;
   })
   .finally(async () => {

@@ -68,7 +68,7 @@ function ThreadControls({
     route.modelSelection = selectionFor(chosen, previous);
     return {
       route,
-      note: index ? fallbackLabel(chosen, catalog) + " · " + chosen.model + " · Primary unavailable" : "",
+      note: routeNotice(route.modelSelection, index > 0 ? fallbackLabel(chosen, catalog) : ""),
     };
   }
 
@@ -273,6 +273,20 @@ function showChildRoleBadges() {
 }
 
 const effortDisplayKey = "display-effort";
+
+function routeNotice(selection, fallback) {
+  const options = selection.options;
+  const variant = options.find((o) => o.id === "variant")?.value;
+  const effort = recordedEffort(selection);
+  return [
+    fallback,
+    selection.model,
+    effort && "Effort: " + effort,
+    typeof variant === "string" && !["", "auto", "default", "t3:default"].includes(variant) &&
+      "Variant: " + choiceLabel(variant),
+    fallback && "Primary unavailable",
+  ].filter(Boolean).join(" · ");
+}
 
 function recordedEffort(selection) {
   const options = selection?.options ?? [];

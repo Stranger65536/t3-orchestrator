@@ -527,12 +527,17 @@ test("send hook retains native selection in Default and resolves an explicit rou
 
   let applied = null;
   const get = (key, fallback) => (key.startsWith("thread:") ? saved : fallback);
+  const statusNotes = [];
   const component = compileFunction(program + "\nreturn ThreadControls;", ["host"])({
     register() {},
     settings() {},
     h: () => null,
     storage: { get, use: get },
-    React: { useLayoutEffect: (fn) => fn(), useState: (v) => [v, () => {}], useRef: (v) => ({ current: v }) },
+    React: {
+      useLayoutEffect: (fn) => fn(),
+      useState: (v) => [v, (note) => statusNotes.push(note)],
+      useRef: (v) => ({ current: v }),
+    },
     chat: { last: () => chat },
     server: {
       async call(name, scope) {
@@ -566,12 +571,16 @@ test("send hook retains native selection in Default and resolves an explicit rou
   ]);
   assert.equal(selection.model, "gpt-6.3-astra");
   assert.equal(next.message, undefined);
+  assert.equal(statusNotes.at(-1), "gpt-6.2-sol · Effort: High");
   assert.equal(applied.label, "Codex only");
   assert.deepEqual(applied.roles.Build[0], {
     providerInstanceId: "codex",
     model: "gpt-6.2-sol",
     options: { reasoningEffort: "high", serviceTier: "priority" },
   });
+  saved = { role: "builder", preset: "deepseek-opencode-only" };
+  await route({ instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash-1214", options: [] });
+  assert.match(statusNotes.at(-1), /Effort: Max · Variant: Max$/);
   saved = { role: "builder", preset: "default" };
   await route(selection);
   assert.equal(applied, null);

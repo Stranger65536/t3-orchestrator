@@ -4,7 +4,7 @@ A T3 Code Extensions (T3EX) plugin for selecting a role and model preset per thr
 
 ## Install
 
-In stock T3EX, open **Settings → Extensions → Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.11.1.zip`. Approve UI, T3 internals and background access. The ZIP includes the extension background module and the in-place patch for recognized T3EX 0.1.17 backends on Windows x64, Linux x64 or arm64, and macOS. The archive must match a supported fingerprint. If upgrading from 0.8, quit the companion and start stock T3EX first. The composer integration depends on the asset names and command interface in T3 Code 0.1.17.
+In stock T3EX, open **Settings → Extensions → Browse → Upload ZIP** and choose `dist/t3-orchestrator-0.11.2.zip`. Approve UI, T3 internals and background access. The ZIP includes the extension background module and the in-place patch for recognized T3EX 0.1.17 backends on Windows x64, Linux x64 or arm64, and macOS. The archive must match a supported fingerprint. If upgrading from 0.8, quit the companion and start stock T3EX first. The composer integration depends on the asset names and command interface in T3 Code 0.1.17.
 
 ## Send a message
 
@@ -21,7 +21,7 @@ Roles select a model group and native plan or default interaction mode. Stock T3
 
 Open **Settings → Extensions → T3 Orchestrator → Settings** and expand a preset to preview its assignments. Presets start expanded. Select any cell to start editing, then save or cancel the changes. Choose **Edit preset**, then click a model to open the searchable picker. Model lists only the selected provider’s models. Effort includes OpenCode reasoning variants. Compatible choices carry over when switching models. Use ↑ and ↓ to navigate search results or press Enter to select the first match. Click an effort level or drag the rail. With an effort button focused, use ↑, ↓, Home or End to change levels. Escape closes the picker and returns focus to the model button. In Edit, use **+** on any row to insert a fallback below it. Configure each indented row independently. Use the arrows to reorder, including promoting a fallback to primary, or × to remove a row. Save to apply across threads.
 
-Open **Subagent preset enforcement** in extension settings. The status checks automatically. If the hook is missing on a supported local installation, select **Install hook and restart**. Settings shows the exact archive and backup paths before confirmation. After confirmation, a separate PowerShell window on Windows or terminal on Linux and macOS shows staging, shutdown, archive replacement, and restart verification. Linux requires a desktop terminal. The macOS installer updates the archive integrity metadata, re-signs the T3EX bundle using the same ad hoc signing as the T3EX installer, and verifies the signature before relaunch. T3EX closes normally, swaps the verified archive, and reopens with the preset applied. The prior server archive remains beside the replacement as a rollback copy. Finish active work before restarting.
+Open **Subagent preset enforcement** in extension settings. If the hook is missing on a supported local installation, select **Install hook and restart**. The installer opens in PowerShell on Windows or a terminal on Linux and macOS. It lists the archive, backup, executable, working directory, and planned steps before asking you to type `YES`. Finish active work before confirming. The installer verifies the staged archive, waits for T3EX and its backend to exit, and replaces the archive. It relaunches T3EX with the captured executable, arguments, working directory, and environment. The prior archive remains available for rollback. On macOS the installer also updates the archive integrity metadata and verifies the re-signed bundle.
 
 **Restore stock archive** is available when a verified pre-hook backup is present. It shows the restore source and the new backup path, then restores the pre-hook T3EX archive through the same external installer. The extension and saved presets remain installed.
 
@@ -29,7 +29,7 @@ Open **Subagent preset enforcement** in extension settings. The status checks au
 
 ## Availability and recovery
 
-The first available exact match wins. Exhausted usage windows respect model and provider scope. The composer switches to the best available target as usage or availability changes and when a quota resets. A turn already accepted by a provider stays with that provider. A rejected model without a reset time is reconsidered after one minute for usage limits or five minutes for model availability or access. Rejection timers live in the mounted thread. An inline notice above the input identifies a fallback or a missing route.
+The first available exact match wins. Exhausted usage windows respect model and provider scope. The composer switches to the best available target as usage or availability changes and when a quota resets. A turn already accepted by a provider stays with that provider. A rejected model without a reset time is reconsidered after one minute for usage limits or five minutes for model availability or access. Rejection timers live in the mounted thread. The inline status line shows the resolved preset model, explicit effort and variant when available, and whether the primary route is unavailable.
 
 Automatic resubmission requires an explicit pre-acceptance rejection with no run ID and a recognized quota, availability or model-access code. Accepted or uncertain sends are never replayed. A later usage error can affect the next turn. Content and safety refusals do not trigger retries.
 
@@ -42,7 +42,7 @@ The active thread shows its role next to its title. The Subagents panel recogniz
 ```powershell
 npm test
 node tools/build-package.cjs
-Compress-Archive -Path 'dist/package/*' -DestinationPath 'dist/t3-orchestrator-0.11.1.zip' -Force
+Compress-Archive -Path 'dist/package/*' -DestinationPath 'dist/t3-orchestrator-0.11.2.zip' -Force
 ```
 
 The packaging script reads the pinned original T3 Code archive and the supported unpatched T3EX archive. If T3EX has already been patched, pass its verified rollback archive as the script’s first argument.
