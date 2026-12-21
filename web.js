@@ -162,6 +162,15 @@ function ThreadControls({ chat, bridge, thread = {}, noticeMount, catalog = chat
           )
             throw new Error("Provider switch cancelled.");
           if (host.chat.last()?.threadKey !== chat.threadKey) throw new Error("Thread changed before sending.");
+          const policy = delegationPolicy(id, host.storage.get(presetStorageKey, presets));
+          const scope = delegationScope(chat);
+          const status = await host.server.call("delegation.status", scope);
+          if (status.remote && policy) throw new Error("Preset enforcement is unavailable for this remote thread.");
+          if (status.version !== 1 && policy)
+            throw new Error("Update T3EX to enforce this preset on delegated tasks.");
+          if (status.version === 1 && JSON.stringify(status.policy) !== JSON.stringify(policy)) {
+            await host.server.call("delegation.apply", { ...scope, policy });
+          }
           lastSent.current = route.modelSelection ?? selection;
           setStatus(note);
           return route;

@@ -525,6 +525,7 @@ test("send hook retains native selection in Default and resolves an explicit rou
     saved = { role: "builder", preset: "default" };
   const chat = { threadKey: "env:thread", environmentId: "env", providers: catalog };
 
+  let applied = null;
   const get = (key, fallback) => (key.startsWith("thread:") ? saved : fallback);
   const component = compileFunction(program + "\nreturn ThreadControls;", ["host"])({
     register() {},
@@ -533,6 +534,15 @@ test("send hook retains native selection in Default and resolves an explicit rou
     storage: { get, use: get },
     React: { useLayoutEffect: (fn) => fn(), useState: (v) => [v, () => {}], useRef: (v) => ({ current: v }) },
     chat: { last: () => chat },
+    server: {
+      async call(name, scope) {
+        assert.equal(scope.environmentId, "env");
+        assert.equal(scope.threadId, "thread");
+        if (name === "delegation.status") return { version: 1, policy: applied };
+        assert.equal(name, "delegation.apply");
+        applied = scope.policy;
+      },
+    },
   });
   component({
     chat,
@@ -556,6 +566,15 @@ test("send hook retains native selection in Default and resolves an explicit rou
   ]);
   assert.equal(selection.model, "gpt-6.3-astra");
   assert.equal(next.message, undefined);
+  assert.equal(applied.label, "Codex only");
+  assert.deepEqual(applied.roles.Build[0], {
+    providerInstanceId: "codex",
+    model: "gpt-6.2-sol",
+    options: { reasoningEffort: "high", serviceTier: "priority" },
+  });
+  saved = { role: "builder", preset: "default" };
+  await route(selection);
+  assert.equal(applied, null);
 });
 
 test("usage windows block only matching models until the reset", () => {

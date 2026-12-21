@@ -639,6 +639,79 @@ function EffortDisplaySettings({ ui }) {
   );
 }
 
+function delegationScope(chat) {
+  const environmentId = chat?.environmentId;
+  const prefix = environmentId + ":";
+  if (!environmentId || !chat.threadKey?.startsWith(prefix) || chat.threadKey.length === prefix.length) {
+    throw new Error("Open a thread to check delegation routing.");
+  }
+  return { environmentId, threadId: chat.threadKey.slice(prefix.length) };
+}
+
+function delegationPolicy(id, configs) {
+  if (id === "default") return null;
+  const preset = configs[id];
+  if (!preset) throw new Error("Choose a valid preset.");
+  return {
+    label: preset.label,
+    roles: Object.fromEntries(
+      Object.entries(roles).map(([id, [lane]]) => [
+        roleLabel(id),
+        (preset.lanes[lane] ?? []).map(({ instanceId, model, options }) => ({
+          providerInstanceId: instanceId,
+          model,
+          options,
+        })),
+      ])
+    ),
+  };
+}
+
+function DelegationSettings() {
+  const [result, setResult] = React.useState("Check the open thread to verify its backend preset.");
+  const [busy, setBusy] = React.useState(false);
+  async function check(repair) {
+    setBusy(true);
+    try {
+      const chat = host.chat.last();
+      const scope = delegationScope(chat);
+      const configs = host.storage.get(presetStorageKey, presets);
+      const saved = host.storage.get("thread:" + chat.threadKey, {});
+      const policy = delegationPolicy(Object.hasOwn(configs, saved.preset) ? saved.preset : "default", configs);
+      if (repair) await host.server.call("delegation.apply", { ...scope, policy });
+      const status = await host.server.call("delegation.status", scope);
+      if (status.remote) {
+        setResult("The backend hook is unavailable for this remote thread.");
+      } else if (status.version !== 1) {
+        setResult("Update T3EX to enable delegated-task preset enforcement.");
+      } else if (JSON.stringify(status.policy) !== JSON.stringify(policy)) {
+        setResult("The backend preset differs from this thread. Apply the thread preset to repair it.");
+      } else {
+        setResult(
+          policy ? "T3 delegated tasks use " + policy.label + "." : "Default routing is active for this thread."
+        );
+      }
+    } catch (error) {
+      setResult(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return h(
+    "div",
+    { className: "t3o-effort-preferences t3o-delegation-settings" },
+    h("strong", null, "Subagent preset enforcement"),
+    h("p", { role: "status" }, result),
+    h("p", null, "Applies to T3 delegated tasks. Provider-native subagents use their provider’s configuration."),
+    h(
+      "div",
+      { className: "t3-orchestrator-settings-actions" },
+      h("button", { type: "button", disabled: busy, onClick: () => check(false) }, "Check setup"),
+      h("button", { type: "button", disabled: busy, onClick: () => check(true) }, "Fix routing")
+    )
+  );
+}
+
 function PresetSettings({ ui } = {}) {
   const all = host.storage.use(presetStorageKey, presets);
   const { environments, environmentId, catalog, setEnvironment } = usePresetCatalog();
@@ -790,6 +863,7 @@ function PresetSettings({ ui } = {}) {
   return h(
     "section",
     { className: "t3-orchestrator-settings", "aria-label": "Manage orchestration presets" },
+    h(DelegationSettings),
     h(EffortDisplaySettings, { ui }),
     h(
       "div",

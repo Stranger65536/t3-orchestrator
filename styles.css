@@ -627,3 +627,6 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 }
 .t3o-recorded-effort { color: var(--muted-foreground); }
 .t3o-hide-native-effort { font-size: 0; gap: 0; }
+
+.t3o-delegation-settings { padding: .75rem; gap: .4rem; }
+.t3o-delegation-settings p { margin: 0; color: var(--muted-foreground); }

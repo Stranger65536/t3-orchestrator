@@ -2,12 +2,13 @@
   "id": "t3-orchestrator",
   "apiVersion": 8,
   "name": "T3 Orchestrator",
-  "version": "0.9.3",
+  "version": "0.10.0",
   "description": "Thread modes and explicit model presets for role-based model selection and ordered fallbacks.",
   "repository": "https://github.com/Stranger65536/t3-orchestrator",
-  "permissions": ["ui", "t3-internals"],
+  "permissions": ["ui", "t3-internals", "server"],
   "entries": {
     "web": ["routing.js", "composer.js", "menus.js", "settings.js", "web.js"],
-    "styles": ["styles.css"]
+    "styles": ["styles.css"],
+    "server": "server.mjs"
   }
 }
