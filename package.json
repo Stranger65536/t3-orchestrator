@@ -1,0 +1,11 @@
+{
+  "name": "t3-orchestrator",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,42 @@
+.t3-orchestrator-mount {
+  min-width: 0;
+}
+
+.t3-orchestrator-controls {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  padding: 0.15rem 0.3rem;
+}
+
+.t3-orchestrator-controls select,
+.t3-orchestrator-controls button {
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.75rem;
+  max-width: 12rem;
+  min-height: 1.6rem;
+  padding: 0.15rem 0.35rem;
+}
+
+.t3-orchestrator-controls button:not(:disabled) {
+  cursor: pointer;
+}
+
+.t3-orchestrator-controls button:disabled {
+  opacity: 0.55;
+}
+
+.t3-orchestrator-controls [role="status"],
+.t3-orchestrator-unavailable {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.t3-orchestrator-unavailable {
+  padding: 0.3rem;
+}
