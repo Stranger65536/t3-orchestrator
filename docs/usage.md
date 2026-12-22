@@ -10,12 +10,12 @@ The 19 roles are **Orchestrator, Plan, Build, Quick, Plan Consultant, Plan Revie
 
 | Preset | Orchestration | Implementation | Planning and review | Repository lookup | Documentation |
 |---|---|---|---|---|---|
-| Claude only | Sonnet 5.5 Medium | Sonnet 5.5 Medium | Opus 5.5 High | Haiku 5.5 Low | Haiku 5.5 Medium |
+| Claude only | Sonnet 5.6 Medium | Sonnet 5.6 Medium | Opus 5.6 High | Haiku 5.5 Low | Haiku 5.5 Medium |
 | Codex only | Sol 6.2 Fast Medium | Sol 6.2 Fast High | Astra 6.3 High | Luna 6 Fast Low | Luna 6 Fast Medium |
 | DeepSeek 1214 via OpenCode | DeepSeek High | DeepSeek Max | DeepSeek Max | DeepSeek High | DeepSeek High |
-| Claude + Codex | Sonnet Medium → Sol Fast Medium | Sonnet Medium → Sol Fast High | Opus High → Astra High | Luna Fast Low → Haiku Low | Luna Fast Medium → Haiku Medium |
+| Claude + Codex | Sonnet 5.6 Medium → Sol Fast Medium | Sonnet Medium → Sol Fast High | Opus 5.6 High → Astra High | Luna Fast Low → Haiku Low | Luna Fast Medium → Haiku Medium |
 
-These are shipped defaults. Your settings may differ. A role group may have no configured target in a preset. In that case routing stops with an explanation.
+These are shipped defaults. On upgrade, unchanged built-in Claude presets adopt the 5.6 targets. Edited presets keep their saved model choices. A role group may have no configured target in a preset. In that case routing stops with an explanation.
 
 ## Edit a preset
 

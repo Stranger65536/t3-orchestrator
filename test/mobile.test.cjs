@@ -15,7 +15,7 @@ const providers = [
   {instanceId:"codex", models:["gpt-6.3-astra","gpt-6.2-sol","gpt-6-luna"].map(id => ({id,options:[
     {id:"reasoningEffort",values:["low","medium","high"]},{id:"serviceTier",values:["priority"]},
   ]}))},
-  {instanceId:"claudeAgent", models:["sonnet","opus","haiku"].map(name => ({id:"claude-"+name+"-5-5",
+  {instanceId:"claudeAgent", models:["sonnet","opus","haiku"].map(name => ({id:"claude-"+name+(name==="haiku"?"-5-5":"-5-6"),
     options:[{id:"effort",values:["low","medium","high"]}]}))},
 ];
 
@@ -62,7 +62,7 @@ test("mode and preset share desktop routes, skip exhausted primaries and preserv
   const picked=await reply(preset,[preset.options.find(o=>o.label==="Claude + Codex").value],limited);
   assert.equal(picked.modelSelection.model,"gpt-6.3-astra");
   assert.deepEqual(picked.modelSelection.options,[{id:"reasoningEffort",value:"high"}]);
-  assert.equal((await bridge.handle({text:"normal"},thread,providers)).modelSelection.model,"claude-opus-5-5");
+  assert.equal((await bridge.handle({text:"normal"},thread,providers)).modelSelection.model,"claude-opus-5-6");
   assert.deepEqual((await readState()).policy,delegationPolicy("mixed-claude-codex",presets));
   assert.equal((await host.delegationRoute("test","demo","[Build] Example")).targets[0].options.effort,"medium");
   assert.equal((await reply(await ask("preset"),"Default")).modelSelection,undefined);
@@ -126,4 +126,23 @@ test("the mobile menu advertises the actual picker commands in provider and work
     const sent=await bridge.handle({text:"/"+item.name+" "},thread,providers);
     assert.match(sent.question.question,new RegExp("Which "+command));
   }
+});
+
+test("upgrade replaces only untouched legacy Claude presets and recognizes their saved policies", () => {
+  const { presets, delegationPolicy, legacyClaudePresets, upgradePresetCatalog, presetMatchesPolicy } =
+    compileFunction(read("routing.js") +
+      "\nreturn {presets,delegationPolicy,legacyClaudePresets,upgradePresetCatalog,presetMatchesPolicy}")();
+  const saved = structuredClone(legacyClaudePresets);
+  saved["claude-only"].lanes.review[0] = {
+    ...saved["claude-only"].lanes.review[0], options: {effort:"max"}
+  };
+  const upgraded = upgradePresetCatalog(saved);
+  assert.equal(upgradePresetCatalog(saved),upgraded);
+  assert.equal(upgraded["claude-only"],saved["claude-only"]);
+  assert.equal(upgraded["mixed-claude-codex"].lanes.router[0].model,"claude-sonnet-5-6");
+  assert.equal(upgraded["mixed-claude-codex"].lanes.reasoning[0].model,"claude-opus-5-6");
+  assert.deepEqual(upgraded["mixed-claude-codex"].lanes.lookup,presets["mixed-claude-codex"].lanes.lookup);
+  assert.ok(presetMatchesPolicy("mixed-claude-codex",structuredClone(upgraded),
+    delegationPolicy("mixed-claude-codex",legacyClaudePresets)));
+  assert.equal(presetMatchesPolicy("claude-only",upgraded,delegationPolicy("claude-only",legacyClaudePresets)),false);
 });

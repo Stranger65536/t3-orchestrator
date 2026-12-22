@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.17.1
+
+- Updated built-in Claude only and Claude + Codex presets to Sonnet 5.6 at Medium effort and Opus 5.6 at High effort.
+- Upgraded unchanged built-in presets while preserving customized presets, Haiku 5.5, and existing fallback order.
+
+- Limited hosted CI to Windows and Linux. macOS installation remains supported on compatible builds.
+
 ## v0.17.0
 
 - Added a generated GitHub install entry so T3EX Community can install a release directly from the repository root.

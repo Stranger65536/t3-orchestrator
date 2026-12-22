@@ -12,7 +12,7 @@
 | Android | T3 connected to a T3EX environment with the current hook installed |
 | Provider | An available provider and model that supports the exact options in the preset |
 
-The extension uses UI access for its controls, T3 internals for composer and thread state, and server access for shared routing and the installer. The installer patches the recognized **T3EX** archive on disk. The local installer refuses unknown builds. For a remote thread, the environment running the thread needs a compatible hook. Windows installation and restart were verified on the reference setup. Linux and macOS have automated coverage for offline operations, with native relaunch and macOS signing requiring their own validation.
+The extension uses UI access for its controls, T3 internals for composer and thread state, and server access for shared routing and the installer. The installer patches the recognized **T3EX** archive on disk. The local installer refuses unknown builds. For a remote thread, the environment running the thread needs a compatible hook. Windows installation and restart were verified on the reference setup. CI runs on Windows and Linux. The POSIX worker is tested offline, while native macOS relaunch and signing require separate verification.
 
 **Strongly recommended:** Disable Model Advisor's MCP server and remove its routing instructions before enabling Orchestrator. Keep one routing policy active per environment.
 

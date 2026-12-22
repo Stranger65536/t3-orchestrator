@@ -85,7 +85,7 @@ const catalog = [
     instanceId: "claudeAgent",
     enabled: true,
     models: ["opus", "sonnet", "haiku"].map((model) => ({
-      id: `claude-${model}-5-5`,
+      id: `claude-${model}-${model === "haiku" ? "5-5" : "5-6"}`,
       capabilities: { optionDescriptors: [capability("effort", ["low", "medium", "high"])] },
     })),
   },
@@ -166,7 +166,7 @@ test("mixed fallbacks honor the configured order and skip a missing exact option
   const preset = presets["mixed-claude-codex"];
   assert.deepEqual(
     candidatesFor(preset, "planner", catalog).map((target) => target.model),
-    ["claude-opus-5-5", "gpt-6.3-astra"]
+    ["claude-opus-5-6", "gpt-6.3-astra"]
   );
   const partial = structuredClone(catalog);
   partial[0].enabled = false;
@@ -349,7 +349,7 @@ test("a native role fills the picker and recognized subagent titles carry their 
 
 test("model defaults and save validation handle native Fast and model-specific effort choices", () => {
   const fastClaude = {
-    id: "claude-opus-5-5",
+    id: "claude-opus-5-6",
     capabilities: {
       optionDescriptors: [
         capability("effort", ["auto", "high", "max"]),

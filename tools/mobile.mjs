@@ -22,7 +22,7 @@ function mobileSelection(status, thread, configs) {
   let preset = current?.preset ?? "default";
   if (!current && status.policy) {
     preset = Object.keys(configs).find(id =>
-      JSON.stringify(delegationPolicy(id, configs)) === JSON.stringify(status.policy));
+      presetMatchesPolicy(id, configs, status.policy));
     if (!preset) throw new Error("Open this thread in T3EX to sync its saved preset.");
   }
   if (preset !== "default" && !Object.hasOwn(configs, preset))
@@ -83,7 +83,7 @@ function mobileBridge(t3x) {
   }
   async function handle(command, thread, providers, item) {
     const scope = { environmentId: (await fsp.readFile(environmentFile, "utf8")).trim(), threadId: thread.id };
-    const configs = await readJson(catalogFile) ?? presets;
+    const configs = upgradePresetCatalog(await readJson(catalogFile) ?? presets);
     const status = await t3x.delegation.status(scope);
     const current = mobileSelection(status, thread, configs);
     const field = !command.attachments?.length && mobileCommands.find(({name}) => command.text?.trim() === "/" + name)?.field;

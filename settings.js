@@ -680,7 +680,7 @@ function DelegationSettings() {
   const chat = host.chat.last();
   const threadKey = chat?.threadKey;
   const saved = host.storage.use("thread:" + (threadKey ?? ""), {});
-  const configs = host.storage.use(presetStorageKey, presets);
+  const configs = upgradePresetCatalog(host.storage.use(presetStorageKey, presets));
 
   function request() {
     return {
@@ -845,7 +845,7 @@ function DelegationSettings() {
 }
 
 function PresetSettings({ ui } = {}) {
-  const all = host.storage.use(presetStorageKey, presets);
+  const all = upgradePresetCatalog(host.storage.use(presetStorageKey, presets));
   const { environments, environmentId, catalog, setEnvironment } = usePresetCatalog();
   const [draft, setDraft] = React.useState(null);
   const [notice, setNotice] = React.useState("");
@@ -861,7 +861,7 @@ function PresetSettings({ ui } = {}) {
     setBusy(true);
     setNotice("");
     try {
-      const latest = host.storage.get(presetStorageKey, presets);
+      const latest = upgradePresetCatalog(host.storage.get(presetStorageKey, presets));
       const id = draft.id || crypto.randomUUID();
       if (draft.id && latest[id] !== draft.before)
         throw new Error("This preset changed. Reopen its editor and try again.");
@@ -889,10 +889,10 @@ function PresetSettings({ ui } = {}) {
         }))
       )
         return;
-      const latest = host.storage.get(presetStorageKey, presets);
+      const latest = upgradePresetCatalog(host.storage.get(presetStorageKey, presets));
       if (latest[id] !== entry) throw new Error("This preset changed. Reopen it before removing.");
       await clearPresetThreads(id, keys);
-      const fresh = host.storage.get(presetStorageKey, presets);
+      const fresh = upgradePresetCatalog(host.storage.get(presetStorageKey, presets));
       if (fresh[id] !== entry) throw new Error("This preset changed. Reopen it before removing.");
       const remaining = { ...fresh };
       delete remaining[id];

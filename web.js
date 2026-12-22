@@ -77,7 +77,7 @@ function reconcileThreadPreset(chat, thread) {
     .catch(() => {})
     .then(async () => {
       const backend = await host.server.call("delegation.status", scope);
-      const configs = host.storage.get(presetStorageKey, presets);
+      const configs = upgradePresetCatalog(host.storage.get(presetStorageKey, presets));
       let current = host.storage.get(key, {});
       const shared = backend.mobile && readyHook(backend);
       if (shared) {
@@ -97,9 +97,8 @@ function reconcileThreadPreset(chat, thread) {
         await host.storage.set(key, current);
       }
       if (id === "default" && !explicitDefault && backend.policy) {
-        const encoded = JSON.stringify(backend.policy);
         id = Object.keys(configs).find(
-          (candidate) => JSON.stringify(delegationPolicy(candidate, configs)) === encoded
+          (candidate) => presetMatchesPolicy(candidate, configs, backend.policy)
         );
         if (!id)
           throw new Error(
@@ -142,7 +141,7 @@ function ThreadControls({
 }) {
   const key = "thread:" + chat.threadKey;
   const saved = host.storage.use(key, {});
-  const all = host.storage.use(presetStorageKey, presets);
+  const all = upgradePresetCatalog(host.storage.use(presetStorageKey, presets));
   const role = selectedRole(saved, thread);
   const preset = threadPreset(saved, all).id;
   const [status, setStatus] = React.useState("");
@@ -179,7 +178,7 @@ function ThreadControls({
     }
   }
   function resolve(id, chosenRole, previous, tried = new Set()) {
-    const configs = host.storage.get(presetStorageKey, presets);
+    const configs = upgradePresetCatalog(host.storage.get(presetStorageKey, presets));
     const { parent: chosen, interaction } = prepareTurn(
       chosenRole,
       id,
@@ -576,7 +575,7 @@ function ComposerControls(chat) {
     interactionMode: draft.interactionMode ?? shell?.interactionMode,
   };
   const saved = host.storage.use(`thread:${chat.threadKey ?? ""}`, {});
-  const configs = host.storage.use(presetStorageKey, presets);
+  const configs = upgradePresetCatalog(host.storage.use(presetStorageKey, presets));
   React.useEffect(() => {
     if (!active) return;
     let disposed = false;

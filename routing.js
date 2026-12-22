@@ -6,8 +6,8 @@ const modes = {
   quick: { label: "Quick", interaction: "default" },
 };
 
-function claude(model, effort) {
-  return { instanceId: "claudeAgent", model: `claude-${model}-5-5`, options: { effort } };
+function claude(model, version, effort) {
+  return { instanceId: "claudeAgent", model: `claude-${model}-${version}`, options: { effort } };
 }
 
 function codex(model, reasoningEffort, fast = false) {
@@ -26,10 +26,10 @@ function deepseek(variant) {
   };
 }
 
-const opus = claude("opus", "high");
-const sonnet = claude("sonnet", "medium");
-const haiku = claude("haiku", "low");
-const haikuDocs = claude("haiku", "medium");
+const opus = claude("opus", "5-6", "high");
+const sonnet = claude("sonnet", "5-6", "medium");
+const haiku = claude("haiku", "5-5", "low");
+const haikuDocs = claude("haiku", "5-5", "medium");
 const astra = codex("gpt-6.3-astra", "high");
 const solQuick = codex("gpt-6.2-sol", "medium", true);
 const solBuild = codex("gpt-6.2-sol", "high", true);
@@ -93,6 +93,33 @@ const presets = {
     },
   },
 };
+
+// Upgrade stock 5.5 presets while preserving deleted presets and edited routes.
+const legacyClaudePresets = Object.fromEntries(
+  ["claude-only", "mixed-claude-codex"].map(id => [
+    id,
+    JSON.parse(JSON.stringify(presets[id]).replace(/claude-(opus|sonnet)-5-6/g, "claude-$1-5-5")),
+  ])
+);
+const upgradedCatalogs = new WeakMap();
+
+function upgradePresetCatalog(configs) {
+  if (upgradedCatalogs.has(configs)) return upgradedCatalogs.get(configs);
+  let result = configs;
+  for (const [id, legacy] of Object.entries(legacyClaudePresets)) {
+    if (JSON.stringify(configs[id]) === JSON.stringify(legacy))
+      result = { ...result, [id]: presets[id] };
+  }
+  upgradedCatalogs.set(configs, result);
+  return result;
+}
+
+function presetMatchesPolicy(id, configs, policy) {
+  const recorded = JSON.stringify(policy);
+  if (JSON.stringify(delegationPolicy(id, configs)) === recorded) return true;
+  return Object.hasOwn(legacyClaudePresets, id) && JSON.stringify(configs[id]) === JSON.stringify(presets[id]) &&
+    JSON.stringify(delegationPolicy(id, legacyClaudePresets)) === recorded;
+}
 
 const roles = {
   orchestrator: ["router", "Coordinate the task, select applicable specialists, and verify the result."],
