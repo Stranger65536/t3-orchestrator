@@ -6,7 +6,7 @@ const os = require("node:os");
 const {compileFunction} = require("node:vm");
 const {pathToFileURL} = require("node:url");
 const {makePatch} = require("../tools/build-package.cjs");
-const {userTurn, pickerEvents, notice} = require("../tools/mobile-hook.cjs");
+const {userTurn, pickerEvents, notice, recoverQuotaRun} = require("../tools/mobile-hook.cjs");
 const root = path.resolve(__dirname, "..");
 const read = name => fs.readFileSync(path.join(root,name),"utf8");
 const {presets,delegationPolicy} = compileFunction(read("routing.js")+"\nreturn {presets,delegationPolicy}")();
@@ -90,6 +90,48 @@ test("cancel, unsupported targets, stale catalog and stale desktop updates never
   assert.equal((await api.delegation.status({...scope,threadId:"another"})).policy,null);
 });
 
+test("a quota failure selects the next configured target without relying on stale usage snapshots", async t => {
+  const {bridge,ask,reply}=await fixture(t);
+  await reply(await ask("mode"),"Plan");
+  const failed = {instanceId:"claudeAgent",model:"claude-opus-5-6",options:[{id:"effort",value:"high"}]};
+  const quota = {class:"usage_limit"};
+  assert.equal(await bridge.recover(thread,failed,quota,providers),null);
+  await reply(await ask("preset"),"Claude + Codex");
+  const next = await bridge.recover(thread,failed,quota,providers);
+  assert.equal(next.instanceId,"codex");
+  assert.equal(next.model,"gpt-6.3-astra");
+  assert.deepEqual(next.options,[{id:"reasoningEffort",value:"high"}]);
+  assert.equal(await bridge.recover(thread,next,quota,providers),null);
+  assert.equal(await bridge.recover(thread,failed,quota,providers.slice(1)),null);
+});
+
+test("the recovery subscriber dispatches a guarded continuation only for the latest quota failure",()=>{
+  const run={id:"failed-run",status:"failed",modelSelection:{instanceId:"claudeAgent",model:"opus"}};
+  const fallback={instanceId:"codex",model:"astra"};
+  const event={type:"run.updated",threadId:thread.id,payload:run};
+  const snapshot={thread:{...thread,archivedAt:null,deletedAt:null},runs:[run],turnItems:[],runtimeRequests:[]};
+  const dispatched=[];
+  let failure={class:"usage_limit"};
+  const execute=compileFunction("return ("+recoverQuotaRun.toString()+")",[],{contextExtensions:[{
+    globalThis:{[Symbol.for("t3-orchestrator.mobile.v1")]:{recover:()=>fallback}},
+    t3oProviders:(function*(){return [];})(), zy:runs=>runs.at(-1), Iy:()=>failure, instanceDisabledForProject:()=>false,
+    ml:function* ({try: action}){return action();}, zr:{make:x=>x}, Di:{make:x=>x},
+  }]})();
+  const store={*getThreadRecords(){return snapshot;}};
+  const settings={getSettings:[]};
+  const management={*dispatch(command){dispatched.push(command);}};
+  [...execute(event,store,management,settings)];
+  assert.equal(dispatched[0].manualContinuationOfRunId,run.id);
+  assert.equal(dispatched[0].commandId,"t3o:quota-resume:"+run.id);
+  assert.equal(dispatched[0].modelSelection,fallback);
+  failure={class:"provider_error"};
+  [...execute(event,store,management,settings)];
+  failure={class:"usage_limit"};
+  snapshot.runs.push({id:"new-run",status:"queued"});
+  [...execute(event,store,management,settings)];
+  assert.equal(dispatched.length,1);
+});
+
 test("only human commands open pickers and system notices do not edit messages",()=>{
   const c={createdBy:"user",creationSource:"mobile"};
   assert.ok(userTurn(c));
@@ -122,9 +164,10 @@ test("the mobile menu advertises the actual picker commands in provider and work
   assert.deepEqual(withOrchestratorCommands(advertised),advertised);
   for(const item of bridge.commands) {
     const command=item.name.slice("t3-orchestrator-".length);
-    assert.match((await ask(command)).question,new RegExp("Which "+command));
+    const label=command==="mode"?"role":command;
+    assert.match((await ask(command)).question,new RegExp("Which "+label));
     const sent=await bridge.handle({text:"/"+item.name+" "},thread,providers);
-    assert.match(sent.question.question,new RegExp("Which "+command));
+    assert.match(sent.question.question,new RegExp("Which "+label));
   }
 });
 

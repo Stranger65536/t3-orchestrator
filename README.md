@@ -51,7 +51,7 @@ See the [upstream English installation guide](https://github.com/ZiHao256/t3code
 2. Find **T3 Orchestrator** in Community and select **Install**, or paste `https://github.com/Stranger65536/t3-orchestrator` and select **Add**. The community entry becomes discoverable after the repository is public and GitHub indexes its topic.
 3. Open **T3 Orchestrator → Settings → Install hook and restart**. Review the backup and restart details in the external installer, then type `YES`. Reopen the thread when T3EX returns.
 
-**ZIP option.** Download `t3-orchestrator-0.17.2.zip` from [GitHub Releases](https://github.com/Stranger65536/t3-orchestrator/releases) and use **Browse → Upload ZIP**. The ZIP follows the same hook setup. Maintainers can [build it locally](docs/publishing.md).
+**ZIP option.** Download `t3-orchestrator-0.17.3.zip` from [GitHub Releases](https://github.com/Stranger65536/t3-orchestrator/releases) and use **Browse → Upload ZIP**. The ZIP follows the same hook setup. Maintainers can [build it locally](docs/publishing.md).
 
 ## Feature tour
 

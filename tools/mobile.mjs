@@ -2,7 +2,7 @@
 // The archive bridge only supplies authenticated user commands and live providers.
 const mobileKey = Symbol.for("t3-orchestrator.mobile.v1");
 const mobileCommands = [
-  {name:"t3-orchestrator-mode", field:"role", description:"View or change the Orchestrator mode"},
+  {name:"t3-orchestrator-mode", field:"role", description:"View or change the Orchestrator role"},
   {name:"t3-orchestrator-preset", field:"preset", description:"View or change the Orchestrator preset"},
 ];
 
@@ -31,7 +31,7 @@ function mobileSelection(status, thread, configs) {
 }
 
 function mobileQuestion(field, selection, configs) {
-  const name = field === "role" ? "mode" : "preset";
+  const name = field === "role" ? "role" : "preset";
   const digest = sha256(JSON.stringify([selection, configs])).slice(0, 24);
   const options = mobileChoices(field, configs).map(([id, label], index) => {
     const current = selection[field] === id;
@@ -104,5 +104,23 @@ function mobileBridge(t3x) {
       ...(parent ? {modelSelection: selectionFor(parent, command.modelSelection ?? thread.modelSelection)} : {}),
     };
   }
-  return { publish, handle, commands:mobileCommands.map(({name, description}) => ({name, description})) };
+  async function recover(thread, failedSelection, failure, providers) {
+    const scope = { environmentId: (await fsp.readFile(environmentFile, "utf8")).trim(), threadId: thread.id };
+    const configs = upgradePresetCatalog(await readJson(catalogFile) ?? presets);
+    const status = await t3x.delegation.status(scope);
+    const current = mobileSelection(status, thread, configs);
+    const preset = configs[current.preset];
+    if (current.preset === "default" || !preset) return null;
+    const rows = preset.lanes[roles[current.role]?.[0]] ?? [];
+    const index = rows.findIndex(row => modelKey(row) === modelKey(failedSelection));
+    if (index < 0) return null;
+    const available = candidatesFor(preset, current.role, providers, false);
+    const failedKey = blockKey(failedSelection, failure);
+    const earlierModels = new Set(rows.slice(0, index + 1).map(modelKey));
+    const next = rows.slice(index + 1).find(row => available.includes(row) &&
+      !earlierModels.has(modelKey(row)) &&
+      (failedKey !== "provider:" + row.instanceId));
+    return next ? selectionFor(next, failedSelection) : null;
+  }
+  return { publish, handle, recover, commands:mobileCommands.map(({name, description}) => ({name, description})) };
 }

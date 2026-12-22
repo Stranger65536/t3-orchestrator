@@ -4,7 +4,7 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const { readAsar, sha256, checkModuleSyntax } = require("./t3ex/asar.cjs");
 const { upgradeResolver } = require("./resolver.cjs");
-const { runtimeEdits } = require("./mobile-hook.cjs");
+const { runtimeEdits, quotaEdits } = require("./mobile-hook.cjs");
 const { mobileMenuEdits } = require("./mobile-menu.cjs");
 const { mobileHost, surfaceEdit } = require("./mobile-host.cjs");
 const pin = require("./t3ex/inputs.json");
@@ -17,23 +17,29 @@ function makePatch() {
   const to = upgradeResolver(pin.prior[0].delegate);
   assert.equal(sha256(to), "80cd1f74ea7be24a7c6da01e2c37be00503f6f214bc474b9f72524983eb24ff3",
     "Resolver changed. Reverify the output against the stock archive.");
-  const host = mobileHost(pin.managedHost);
+  const priorHost = mobileHost(pin.managedHost);
+  const host = priorHost + "\n/* T3 Orchestrator quota continuation */\n";
+  const priorRuntime = "d50fb902f3f719a56a99b6f8970f05833197ee4bb33b6a030b12494cfc1f59ce";
   const menuEdits = mobileMenuEdits();
   const upgrade = [{from:pin.managedHost,to:host},surfaceEdit(),...menuEdits];
   return {
     t3Version: pin.t3Version, key: pin.key, before: pin.before,
-    after: "773d8ec5e793cb5fbaaf2efc78da826e26938b44404ed376eab0af893b45755a",
+    after: "279a5290b138f0647c6c20688a2df23735581dd74aa45f347d1746737c967d4b",
     edits: [{from:pin.stockDelegate,to}, {from:pin.stockHost,to:host},surfaceEdit(),...menuEdits],
     upgrades: [
-      {before:"5b9e03645b3ad6458c1f74e840548bcb8036bdff344b0e3772019ee44a3878f7", edits:menuEdits, keepRuntime:true},
+      {before:"773d8ec5e793cb5fbaaf2efc78da826e26938b44404ed376eab0af893b45755a",
+        edits:[{from:priorHost,to:host}], runtimeBefore:priorRuntime},
+      {before:"5b9e03645b3ad6458c1f74e840548bcb8036bdff344b0e3772019ee44a3878f7",
+        edits:[...menuEdits,{from:priorHost,to:host}], runtimeBefore:priorRuntime},
       {before:pin.after, edits:upgrade},
       ...pin.prior.map(({before,delegate}) => ({before,edits:[{from:delegate,to},...upgrade]})),
     ],
     runtime: {
       key:"apps/server/dist/runtimeLayer-DqZL6Unq.mjs",
       before:"ead3df61f8e4a7d4298fb746695d51a591b0b826dd50d63a680e5c525bdb1081",
-      after:"d50fb902f3f719a56a99b6f8970f05833197ee4bb33b6a030b12494cfc1f59ce",
-      edits:runtimeEdits(),
+      after:"8e19d7f50302bb200c179546a5c57ef208a186ff68e88112aa6bfa3df367ef43",
+      edits:[...runtimeEdits(), ...quotaEdits()],
+      upgrades:[{before:priorRuntime, edits:quotaEdits()}],
     },
   };
 }
@@ -53,6 +59,11 @@ function verifyArchive(file, patch) {
   const output = apply(runtime.toString(), patch.runtime.edits);
   assert.equal(sha256(output), patch.runtime.after);
   checkModuleSyntax(Buffer.from(output), patch.runtime.key);
+  for (const upgrade of patch.runtime.upgrades) {
+    const prior = apply(output, upgrade.edits.map(({from,to}) => ({from:to,to:from})));
+    assert.equal(sha256(prior), upgrade.before);
+    assert.equal(apply(prior, upgrade.edits), output);
+  }
   const stock = archive.read(patch.key).toString("utf8");
   assert.equal(sha256(stock), patch.before, "Provide a verified pre-hook T3EX archive");
   const expected = apply(stock, patch.edits);

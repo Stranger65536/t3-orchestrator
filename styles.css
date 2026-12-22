@@ -143,8 +143,7 @@
 
 .t3-orchestrator-table-scroll {
   overflow-x: auto;
-  border: 1px solid var(--border);
-  border-radius: .625rem;
+  border-block: 1px solid var(--border);
 }
 
 .t3-orchestrator-table {
@@ -413,10 +412,11 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 
 @media (max-width: 480px) {
   .t3-orchestrator-controls :is(select, button) {
-    max-inline-size: 4.5rem;
+    max-inline-size: 28vw;
     block-size: 1.75rem;
     padding-inline: .15rem;
   }
+  .t3-orchestrator-controls .t3o-trigger > svg:last-child { display: none; }
 }
 
 /* Shared menu surfaces */
@@ -439,6 +439,15 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 .t3o-trigger > .t3o-icon:last-child {width:.8rem; opacity:.58; margin-left:auto}
 .t3o-trigger[aria-expanded=true] > .t3o-icon:last-child {transform:rotate(180deg)}
 .t3-orchestrator-disclosure > summary {gap:.4rem; padding:.5rem .85rem; min-height:2.75rem}
+.t3o-preset-card { position: relative; min-inline-size: 0; }
+.t3o-preset-card:has(.t3o-preset-actions) summary { padding-inline-end: 4.6rem; }
+.t3o-preset-actions {
+  position: absolute;
+  inset-block-start: .5rem;
+  inset-inline-end: .55rem;
+  display: flex;
+  gap: .12rem;
+}
 .t3-orchestrator-disclosure summary > span:first-of-type {flex:1}
 .t3-orchestrator-disclosure-chevron {margin-inline:.4rem .1rem}
 .t3-orchestrator-settings .t3o-action {
@@ -447,8 +456,13 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 }
 .t3o-action:has([data-icon=remove]):enabled:hover {color:var(--destructive,#ee6767)}
 .t3-orchestrator-settings .t3o-action:disabled {opacity:.25}
-.t3-orchestrator-settings .t3-orchestrator-primary {background:var(--primary);color:var(--primary-foreground);font-weight:500}
-.t3-orchestrator-settings .t3-orchestrator-primary:enabled:hover {background:color-mix(in srgb,var(--primary) 88%,var(--background))}
+.t3-orchestrator-settings .t3-orchestrator-primary {
+  background:color-mix(in srgb,var(--primary) 18%,var(--background));
+  color:var(--foreground);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--primary) 55%,var(--border));
+  font-weight:600;
+}
+.t3-orchestrator-settings .t3-orchestrator-primary:enabled:hover {background:color-mix(in srgb,var(--primary) 25%,var(--background))}
 .t3-orchestrator-settings form .t3-orchestrator-settings-actions {justify-content:flex-end}
 .t3-orchestrator-table :is(th,td) {vertical-align:middle;padding:.25rem .35rem}
 .t3-orchestrator-table th {padding-left:.65rem}
@@ -460,6 +474,44 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
   box-shadow:none; gap:.25rem; white-space:nowrap;
 }
 .t3-orchestrator-table .t3o-trigger + .t3o-trigger {margin-top:.25rem}
+.t3-orchestrator-table .t3o-preview-value {
+  min-inline-size: 0;
+  padding: .25rem .42rem;
+  overflow-wrap: anywhere;
+}
+.t3-orchestrator-table-scroll { container-type: inline-size; }
+@container (max-width: 36rem) {
+  .t3-orchestrator-table, .t3-orchestrator-table tbody { display: block; }
+  .t3-orchestrator-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .t3-orchestrator-table tbody + tbody { border-block-start: 1px solid var(--border); }
+  .t3-orchestrator-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .35rem .75rem;
+    padding: .6rem .75rem;
+  }
+  .t3-orchestrator-table tbody :is(th, td) {
+    min-inline-size: 0;
+    padding: 0;
+    border: 0;
+  }
+  .t3-orchestrator-table tbody th,
+  .t3-orchestrator-table tbody td:is([colspan], [data-field="Order"]) { grid-column: 1 / -1; }
+  .t3-orchestrator-table td[data-field]::before {
+    display: block;
+    content: attr(data-field);
+    color: var(--muted-foreground);
+    margin-block-end: .15rem;
+  }
+  .t3-orchestrator-table td :is(.t3o-trigger, .t3o-preview-value) { max-inline-size: none; }
+  .t3-orchestrator-table .t3o-fallback th { padding-inline-start: .75rem; white-space: normal; }
+}
 .t3-orchestrator-settings .t3o-trigger[aria-expanded=true],.t3-orchestrator-controls .t3o-trigger[aria-expanded=true] {
   background:var(--accent);color:var(--foreground);box-shadow:inset 0 0 0 1px var(--border)
 }
@@ -483,6 +535,13 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 }
 .t3o-pop > button > span {flex:1; overflow-wrap:anywhere}
 .t3o-pop small {display:block;font-size:.75rem;color:var(--muted-foreground);margin-top:.08rem}
+.t3o-menu-group {
+  margin-block-start: .25rem;
+  padding: .4rem .5rem .25rem;
+  border-block-start: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: .75rem;
+}
 .t3o-pop > button[aria-checked=true],.t3o-pop > button:focus-visible {background:color-mix(in srgb,var(--foreground) 7%,transparent)}
 .t3o-environment > button:first-child {margin-bottom:.6rem;position:relative}
 .t3o-environment > button:first-child::after {content:"";position:absolute;inset:auto .45rem -.34rem;height:1px;background:var(--border)}
@@ -525,7 +584,7 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 .t3o-pop > button:focus-visible {outline:1px solid var(--ring);outline-offset:-1px}
 .t3o-pop .t3-orchestrator-reasoning-choices > button:focus-visible {outline-offset:-2px}
 .t3-orchestrator-controls .t3o-trigger {min-inline-size:0}
-.t3o-pop .t3o-icon[data-icon=check] {margin-left:auto}
+.t3o-pop .t3o-icon[data-icon=check] {margin-inline-start:auto}
 .t3o-icon[data-icon=quick],.t3o-icon[data-icon=turbo] {color:color-mix(in srgb,var(--foreground) 65%,#829aff)}
 @media (prefers-reduced-motion:no-preference) {
   .t3o-icon[data-icon=planner],.t3o-icon[data-icon=plan-writer],.t3o-icon[data-icon=librarian] {--play:t3o-page}
@@ -555,7 +614,7 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 }
 .t3o-effort .t3-orchestrator-reasoning-choices button[data-preview] {background:var(--orchestrator-selected)}
 .t3-orchestrator-controls :is(.t3o-trigger,.t3o-pop button) > svg:first-child {
-  color:oklch(72% .14 var(--tone));
+  color:color-mix(in oklch,var(--foreground) 44%,oklch(65% .15 var(--tone)));
 }
 @keyframes t3o-glint {0%,100%{opacity:.12;transform:translateY(4%)}50%{opacity:.95;transform:translateY(-4%)}}
 @media (prefers-reduced-motion:no-preference) {
@@ -565,12 +624,9 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
   }
   .t3-orchestrator-controls .t3o-icon > .t3o-glint {
     stroke:oklch(78% .14 calc(var(--tone) + 85));
-    animation:t3o-glint 3s ease infinite;
+    animation:t3o-glint 1.8s ease 2;
     animation-delay:calc(var(--tone) * -8ms);
   }
-}
-@media (prefers-color-scheme:light) {
-  .t3-orchestrator-controls :is(.t3o-trigger,.t3o-pop button) > svg:first-child {color:oklch(52% .14 var(--tone))}
 }
 
 .t3o-notice-mount:empty { display:none }
@@ -594,6 +650,9 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
   font: 400 .75rem/1.45 system-ui;
   overflow-wrap: anywhere;
 }
+.t3o-route-status { position: relative; inline-size: fit-content; min-inline-size: 0; max-inline-size: 100%; }
+.t3o-route-highlight { position: absolute; inset: -.12rem -.3rem; border-radius: .3rem; pointer-events: none; }
+.t3o-route-label { position: relative; }
 .t3-orchestrator-table .t3o-fallback {background:color-mix(in srgb,var(--foreground) 2%,transparent)}
 .t3-orchestrator-table .t3o-fallback th {color:var(--muted-foreground);padding-inline-start:1.4rem;white-space:nowrap}
 .t3o-fallback th::before {content:"";display:inline-block;width:.65rem;height:.65rem;border-inline-start:1px solid currentColor;border-block-end:1px solid currentColor;border-end-start-radius:.3rem;margin:0 .45rem .15rem 0;opacity:.65}
@@ -647,7 +706,10 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 .t3o-hide-native-effort { font-size: 0; gap: 0; }
 
 .t3o-delegation-settings { padding: .75rem; gap: .4rem; }
+.t3o-delegation-settings h3 { margin: 0; font-size: inherit; font-weight: 600; }
 .t3o-delegation-settings p { margin: 0; color: var(--muted-foreground); }
+.t3o-install-history summary { cursor: pointer; padding-block: .25rem .4rem; }
+.t3o-edit-error { margin: 0; padding: .45rem .65rem; border: 1px solid var(--destructive, var(--border)); border-radius: .5rem; }
 .t3o-setup-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; }
 .t3o-setup-actions > button { margin-inline-start:auto; }
 .t3o-setup-status {
@@ -659,14 +721,17 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
   padding: .38rem .65rem;
   border: 1px solid var(--border);
   border-radius: .65rem;
-  color: var(--warning-foreground, #e3bb63);
+  color: var(--foreground);
   overflow-wrap: anywhere;
 }
-.t3o-setup-status[data-state="ready"] { color:var(--success, #59c698); }
-.t3o-setup-status[data-state="error"] { color:var(--destructive, #ed777c); }
 .t3o-setup-dot { flex:none; width:.45rem; height:.45rem; border-radius:50%; background:currentColor; align-self:center; }
+.t3o-setup-status[data-state="pending"] .t3o-setup-dot { color: var(--warning-foreground, var(--foreground)); }
+.t3o-setup-status[data-state="ready"] .t3o-setup-dot { color: var(--success, var(--primary)); }
+.t3o-setup-status[data-state="error"] .t3o-setup-dot { color: var(--destructive, var(--foreground)); }
 .t3o-hook-warning { display:block; color:var(--warning-foreground, #e3bb63); }
 .t3o-hook-warning button { color:inherit; text-decoration:underline; text-underline-offset:.17em; }
+.t3o-override { display:flex; align-items:baseline; flex-wrap:wrap; gap:.15rem .65rem; }
+.t3o-override button { color:var(--foreground); text-decoration:underline; text-underline-offset:.17em; }
 .t3o-install-progress {
   display: grid;
   gap: .5rem;
@@ -677,6 +742,5 @@ button[aria-expanded="true"] > .t3-orchestrator-chevron {
 .t3o-install-progress progress { width: 100%; height: .45rem; display: block; accent-color: var(--primary); }
 .t3o-install-progress ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
 .t3o-install-progress li { display: flex; justify-content: space-between; gap: 1rem; color: var(--muted-foreground); }
-.t3o-install-progress li[data-phase="Running"] { color: var(--foreground); font-weight: 500; }
-.t3o-install-progress li[data-phase="Complete"] > :last-child { color: var(--success, #59c698); }
-.t3o-install-progress li[data-phase="Failed"] > :last-child { color: var(--destructive, #ed777c); }
+.t3o-install-progress li[aria-current="step"] { color: var(--foreground); font-weight: 500; }
+.t3o-install-progress li > :last-child { flex: none; font-variant-numeric: tabular-nums; }

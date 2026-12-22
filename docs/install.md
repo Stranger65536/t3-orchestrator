@@ -30,7 +30,7 @@ For an offline install or a known package, choose **Upload ZIP** and select the 
 2. Under **Subagent preset enforcement**, wait for the compatibility check. Select **Install hook and restart** if the panel requests it.
 3. Review the operation, archive, backup, executable and working directory in the external PowerShell window or terminal. Finish active turns before entering `YES`.
 4. The installer stages and verifies the archive, closes T3EX, saves the previous archive, and restarts T3EX. On macOS it also updates integrity metadata and verifies the re-signed bundle.
-5. Reopen your thread. A green status confirms enforcement for the named preset. **Fix routing** repairs a missing or out-of-sync policy when offered.
+5. Reopen your thread. A green status confirms enforcement for the named preset. **Sync preset** repairs a missing or out-of-sync policy when offered.
 
 Use **Restore stock archive** when a verified pre-hook backup is available. The installer shows the restore source and the new backup path before confirmation. Restore leaves the extension and saved presets installed. Keep associated backup receipts with the archive.
 

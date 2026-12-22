@@ -124,6 +124,46 @@ function* orchestratorAnswer(command, context, events, effects) {
   yield* send(notice(thread.id, request.id + ":result", yield* nextTurnItemOrdinal({thread}), now, message));
 }
 
+function* recoverQuotaRun(event, store, management, settings) {
+  const bridge = globalThis[Symbol.for("t3-orchestrator.mobile.v1")];
+  if (!bridge?.recover || !t3oProviders || event.type !== "run.updated" ||
+      event.payload.status !== "failed") return;
+  const { threadId } = event;
+  const { thread, runs, turnItems, runtimeRequests } = yield* store.getThreadRecords(
+    threadId, ["runs", "turnItems", "runtimeRequests"], {turnItemTypes:["error"]});
+  const run = zy(runs);
+  if (run?.id !== event.payload.id || run.status !== "failed" ||
+      thread.archivedAt !== null || thread.deletedAt !== null ||
+      thread.settledOverride === "settled" || thread.handoff ||
+      (thread.snoozedUntil != null && Date.parse(thread.snoozedUntil) > Date.now()) ||
+      runs.some(item => ["queued", "preparing", "starting", "running", "waiting"].includes(item.status)) ||
+      runtimeRequests.some(request => request.status === "pending")) return;
+  const failure = Iy(run, turnItems);
+  if (failure?.class !== "usage_limit") return;
+  const config = yield* settings.getSettings;
+  const providers = (yield* t3oProviders).filter(provider =>
+    !instanceDisabledForProject(config, thread.projectId, provider.instanceId));
+  const modelSelection = yield* ml({
+    try: () => bridge.recover(thread, run.modelSelection, failure, providers),
+    catch: error => error,
+  });
+  if (!modelSelection) return;
+  const id = "t3o:quota-resume:" + run.id;
+  yield* management.dispatch({
+    type: "message.dispatch",
+    commandId: zr.make(id),
+    messageId: Di.make(id),
+    threadId,
+    manualContinuationOfRunId: run.id,
+    modelSelection,
+    text: "Continue where you left off.",
+    attachments: [],
+    dispatchMode: {type:"start_immediately"},
+    createdBy: "agent",
+    creationSource: "server",
+  });
+}
+
 const source = fn => fn.toString().replaceAll("\r\n","\n");
 function runtimeEdits() {
   const layer = "zS=Y(`orchestrationV2.Orchestrator.layer`)(function*(){";
@@ -141,4 +181,29 @@ function runtimeEdits() {
   ];
 }
 
-module.exports = { runtimeEdits, pickerEvents, userTurn, notice, orchestratorTurn, orchestratorAnswer };
+function quotaEdits() {
+  const worker = "return yield*h2(fp(f.streamDomainEvents,t=>affectsLimitRecovery(t)?m.invalidate:Q)),";
+  const persistHandoff = 'let f=yield*ef;yield*u.write({events:[{id:yield*m.allocate.event({threadId:z.thread.id}),type:`context-handoff.updated`,threadId:z.thread.id,runId:B.id,providerInstanceId:B.providerInstanceId,occurredAt:f,payload:{...t,updatedAt:f}}]})';
+  return [
+    {from:"function limitRecoveryCommand(", to:source(recoverQuotaRun)+"\nfunction limitRecoveryCommand("},
+    {from:worker, to:'return yield*h2(fp(f.streamDomainEvents,event=>V(function*(){yield*recoverQuotaRun(event,t,u,p)}).pipe(Ts(cause=>$("t3-orchestrator.quota-resume.failed",{threadId:event.threadId,cause}))))),'+worker.slice("return ".length)},
+    {from:"persist=p=>ff(f,f=>t.persist({...f,...u===void 0?{}:{delivery:",
+      to:'persist=(p,state)=>ff(f,f=>t.persist({...f,...state===void 0?{}:{status:state},...u===void 0?{}:{delivery:'},
+    {from:"yield*t.inject({messages:S.messages,context:S.context})",
+      to:'yield*t.inject({messages:S.messages,context:S.context}).pipe(ho(()=>persist("pending","failed")))'},
+    {from:"unsent:ff(f,t.persist,{discard:!0}),inlineHandoffs:f",
+      to:'unsent:ff(f,handoff=>t.persist({...handoff,status:"failed"}),{discard:!0}),inlineHandoffs:f'},
+    {from:persistHandoff,to:persistHandoff.replace("yield*u.write", `const state=t.status==="failed"?"failed":
+      t.delivery?.status==="inline"||t.delivery?.status==="injected"?"completed":null;
+      const item=state===null?null:yield*w.getTurnItem({threadId:z.thread.id,
+        itemId:m.derive.runSignalTurnItem({runId:t.targetRunId,signal:"context-handoff:"+t.id})});
+      yield*u.write`).replace("updatedAt:f}}]", `updatedAt:f}},
+      ...item?.type==="handoff"&&item.runId===B.id&&item.status!==state?[{
+        id:yield*m.allocate.event({threadId:z.thread.id}),type:"turn-item.updated",threadId:z.thread.id,
+        runId:B.id,providerInstanceId:B.providerInstanceId,occurredAt:f,
+        payload:{...item,status:state,completedAt:f,updatedAt:f},
+      }]:[]]`)},
+  ];
+}
+
+module.exports = { runtimeEdits, quotaEdits, pickerEvents, userTurn, notice, orchestratorTurn, orchestratorAnswer, recoverQuotaRun };

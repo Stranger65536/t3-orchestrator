@@ -131,6 +131,31 @@ function reconcileThreadPreset(chat, thread) {
   return operation;
 }
 
+function RouteStatus({ text }) {
+  const line = React.useRef(null);
+  const previous = React.useRef(null);
+  React.useLayoutEffect(() => {
+    const changed = previous.current !== null && previous.current !== text;
+    previous.current = text;
+    if (!changed || !text || !line.current?.animate) return;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motion = line.current.animate(
+      reduced
+        ? [{backgroundColor:"color-mix(in srgb, var(--ring) 16%, transparent)"},{backgroundColor:"transparent"}]
+        : [
+            {backgroundColor:"color-mix(in srgb, var(--ring) 19%, transparent)",clipPath:"inset(0 18% 0 0)"},
+            {backgroundColor:"color-mix(in srgb, var(--ring) 9%, transparent)",clipPath:"inset(0)",offset:.42},
+            {backgroundColor:"transparent",clipPath:"inset(0)"},
+          ],
+      {duration:reduced ? 140 : 300,easing:"cubic-bezier(.16,1,.3,1)"}
+    );
+    return () => motion.cancel();
+  }, [text]);
+  return h("div", {role:"status", className:"t3o-route-status"},
+    h("span", {ref:line, className:"t3o-route-highlight","aria-hidden":true}),
+    h("span", {className:"t3o-route-label"}, text));
+}
+
 function ThreadControls({
   chat,
   bridge,
@@ -145,6 +170,8 @@ function ThreadControls({
   const role = selectedRole(saved, thread);
   const preset = threadPreset(saved, all).id;
   const [status, setStatus] = React.useState("");
+  const [actionError, setActionError] = React.useState("");
+  const [overriddenPreset, setOverriddenPreset] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
   const pending = React.useRef(null);
   const own = React.useRef(false);
@@ -157,13 +184,14 @@ function ThreadControls({
   async function save(change) {
     try {
       setBusy(true);
+      setActionError("");
       const next = { ...host.storage.get(key, {}), ...change };
       if (Object.hasOwn(change, "preset")) next.presetExplicit = true;
       pending.current = host.storage.set(key, next);
       await pending.current;
-      setStatus("");
+      if (Object.hasOwn(change, "preset") && change.preset !== "default") setOverriddenPreset(null);
     } catch (error) {
-      setStatus(error.message);
+      setActionError(error.message);
     } finally {
       pending.current = null;
       setBusy(false);
@@ -208,8 +236,10 @@ function ThreadControls({
         old = previous;
       if (!next) return; // Native release clears the draft but retains the effective selection.
       previous = next;
-      if (!own.current && (!old || modelKey(old) !== modelKey(next)) && !pending.current)
+      if (!own.current && (!old || modelKey(old) !== modelKey(next)) && !pending.current) {
+        setOverriddenPreset(preset);
         void save({ preset: "default" });
+      }
     });
   }, [preset, chat.threadKey]);
 
@@ -270,6 +300,7 @@ function ThreadControls({
     () =>
       bridge.subscribeTurn(chat.threadKey, async (selection, failure, tried, rejected) => {
         try {
+          setActionError("");
           await pending.current;
           const current = await reconcileThreadPreset(chat, thread);
           const id = current.preset;
@@ -296,7 +327,7 @@ function ThreadControls({
           setStatus(note);
           return route;
         } catch (error) {
-          setStatus(error.message);
+          setActionError(error.message);
           throw error;
         }
       }),
@@ -308,9 +339,10 @@ function ThreadControls({
     "builder",
     "quick",
     ...participantRoles.filter((id) => !Object.hasOwn(modes, id)),
-  ].map((id) => ({ id, label: roleLabel(id), checked: id === role }));
+  ].map((id, index) => ({ id, label: roleLabel(id), checked: id === role,
+    group: index === 4 ? "Specialist roles" : undefined }));
   const presetChoices = [
-    { id: "default", label: "Default", checked: preset === "default" },
+    { id: "default", label: "Default", detail: "Use the model selected in T3", checked: preset === "default" },
     ...Object.entries(all).map(([id, item]) => ({ id, label: item.label, checked: id === preset })),
   ];
   const trigger = (field, label, current, items) =>
@@ -323,18 +355,24 @@ function ThreadControls({
       items: items.map((item) => ({ ...item, icon: item.id })),
       select: (id) => save({ [field]: id }),
     });
+  const previousPreset = preset === "default" ? all[overriddenPreset] : null;
   return h(
     "div",
     { className: "t3-orchestrator-controls" },
     trigger("role", "Orchestrator role", roleLabel(role), roleChoices),
     trigger("preset", "Orchestrator preset", all[preset]?.label ?? "Default", presetChoices),
-    (status || needsHook) &&
+    (status || needsHook || actionError || previousPreset) &&
       noticeMount &&
       bridge.createPortal(
         h(
           "div",
-          { className: "t3o-notice", role: "status" },
-          status && h("span", null, status),
+          { className: "t3o-notice" },
+          actionError && h("div", {role:"alert"}, actionError),
+          h(RouteStatus, {text:actionError ? "" : status}),
+          previousPreset && h("div", {className:"t3o-override"},
+            h("span", {role:"status"}, "Manual model selected. Preset switched to Default."),
+            h("button", {type:"button", disabled:busy, onClick: () => save({preset:overriddenPreset})},
+              "Use " + previousPreset.label)),
           needsHook &&
             h(
               "span",

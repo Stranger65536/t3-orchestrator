@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.17.3
+
+- Continue quota-limited runs on the next eligible preset target and record the context handoff result. Update the backend hook after installing this release.
+- Improve preset editing and previews on narrow windows, keyboard navigation, and recovery from validation errors.
+- Explain manual preset overrides and show a brief route-change highlight with a reduced-motion alternative.
+- Clarify installer progress, retry, and completed history.
+
 ## v0.17.2
 
 - Added a T3EX installation quick start for Windows, Linux, and macOS based on the English upstream guide.

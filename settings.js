@@ -85,20 +85,27 @@ function validatePreset(label, lanes, current, id, catalog) {
     throw new Error("A preset with that name already exists.");
   }
   for (const [lane, targets] of Object.entries(lanes)) {
-    if (targets.length > maxLaneTargets) throw new Error(laneLabels[lane] + " allows at most 32 targets.");
-    for (const target of targets) {
+    const invalid = (message, index = 0, field = "model") =>
+      Object.assign(new Error(laneLabels[lane] + " " + message), { lane, index, field });
+    if (targets.length > maxLaneTargets) throw invalid("allows at most 32 targets.");
+    for (const [index, target] of targets.entries()) {
+      const provider = catalog.find(p => providerId(p) === target.instanceId);
+      const models = supportedModels(provider);
+      const model = models.find(entry => modelId(entry) === target.model);
+      const recoveryField = models.length ? "model" : "provider";
       const selected = Object.entries(target.options).filter(([key]) => effortOptionIds.has(key));
       if (
         selected.length === 0 ||
         selected.some(([, value]) => !value || value === "auto" || value === "t3:default")
       ) {
-        throw new Error(`${laneLabels[lane]} needs an explicit effort or variant.`);
+        throw invalid("needs an explicit effort or variant.", index,
+          modelOptions(model).some(isEffort) ? "Effort" : recoveryField);
       }
       if (
         !matchesTarget(target, catalog, false) &&
         !current[id]?.lanes[lane]?.some((old) => JSON.stringify(old) === JSON.stringify(target))
       ) {
-        throw new Error(`${laneLabels[lane]} has an unavailable model or option. Replace or remove that target.`);
+        throw invalid("has an unavailable model or option. Replace or remove that target.", index, recoveryField);
       }
     }
   }
@@ -190,6 +197,7 @@ function EffortFire() {
       last = 0,
       phase = 0;
     function draw(time) {
+      if (canvas.ownerDocument.hidden) return;
       if (!motion.matches) id = requestAnimationFrame(draw);
       if (last && time - last < 30) return;
       const heat = Number(rail.style.getPropertyValue("--drag-heat") || rail.style.getPropertyValue("--heat"));
@@ -219,10 +227,12 @@ function EffortFire() {
       draw(performance.now());
     }
     motion.addEventListener("change", restart);
+    canvas.ownerDocument.addEventListener("visibilitychange", restart);
     restart();
     return () => {
       cancelAnimationFrame(id);
       motion.removeEventListener("change", restart);
+      canvas.ownerDocument.removeEventListener("visibilitychange", restart);
     };
   }, []);
   return h("canvas", { ref, width: 32, height: 240, "aria-hidden": true });
@@ -237,28 +247,33 @@ function effortChoices(label, items, value, select) {
   function scrub(event) {
     const rail = event.currentTarget;
     if (!rail.hasPointerCapture(event.pointerId)) return;
-    const rect = rail.getBoundingClientRect();
-    const size = rect.height / items.length;
+    const size = rail.dragRect.height / items.length;
     const position = Math.max(
       0,
-      Math.min(items.length - 1, (event.clientY - rect.top - rail.grabOffset) / size - 0.5)
+      Math.min(items.length - 1, (event.clientY - rail.dragRect.top - rail.grabOffset) / size - 0.5)
     );
     rail.style.setProperty("--drag", position * size + "px");
     rail.style.setProperty("--drag-heat", heat(position));
-    rail.preview = Math.round(position);
-    for (const [i, button] of rail.parentElement.querySelectorAll("button").entries()) {
-      button.toggleAttribute("data-preview", i === rail.preview);
-    }
+    const preview = Math.round(position);
+    if (preview === rail.preview) return;
+    rail.dragButtons[rail.preview]?.removeAttribute("data-preview");
+    rail.dragButtons[preview].setAttribute("data-preview", "");
+    rail.preview = preview;
   }
   function finish(event) {
     const rail = event.currentTarget;
-    if (!rail.hasPointerCapture(event.pointerId)) return;
-    if (event.type === "pointerup") scrub(event);
-    rail.releasePointerCapture(event.pointerId);
+    const captured = rail.hasPointerCapture(event.pointerId);
+    const commit = event.type === "pointerup" && captured;
+    if (commit) scrub(event);
+    if (captured) rail.releasePointerCapture(event.pointerId);
     rail.style.removeProperty("--drag");
     rail.style.removeProperty("--drag-heat");
-    for (const button of rail.parentElement.querySelectorAll("button")) button.removeAttribute("data-preview");
-    if (event.type === "pointerup" && rail.preview !== index) select(items[rail.preview].value);
+    rail.dragButtons?.[rail.preview]?.removeAttribute("data-preview");
+    rail.dragButtons = null;
+    rail.dragRect = null;
+    const preview = rail.preview;
+    rail.preview = null;
+    if (commit && preview !== index && items[preview]) select(items[preview].value);
   }
   return h(
     "div",
@@ -289,6 +304,8 @@ function effortChoices(label, items, value, select) {
           if (event.button !== 0 || !event.isPrimary) return;
           event.preventDefault();
           const rail = event.currentTarget;
+          rail.dragRect = rail.getBoundingClientRect();
+          rail.dragButtons = rail.parentElement.querySelectorAll("button");
           const thumb = rail.querySelector("em")?.getBoundingClientRect();
           rail.grabOffset =
             thumb && event.clientY >= thumb.top && event.clientY <= thumb.bottom
@@ -300,6 +317,7 @@ function effortChoices(label, items, value, select) {
         onPointerMove: scrub,
         onPointerUp: finish,
         onPointerCancel: finish,
+        onLostPointerCapture: finish,
       },
       index >= 0 && h("div", { className: "t3o-fill" }, h("i", { style: { transform: offset } }, h(EffortFire))),
       items.map((item, i) => h("b", { key: item.value, style: { transform: step(i) } })),
@@ -333,6 +351,7 @@ function TargetPicker({ target, providers, change, close }) {
   const [filter, setFilter] = React.useState("");
   const [pending, setPending] = React.useState(null);
   const timer = React.useRef(null);
+  React.useEffect(() => () => clearTimeout(timer.current), []);
   const provider = providers.find((p) => providerId(p) === target.instanceId);
   const models = supportedModels(provider).filter((m) =>
     (modelLabel(m) + " " + modelId(m)).toLowerCase().includes(filter.trim().toLowerCase())
@@ -405,20 +424,21 @@ function TargetPicker({ target, providers, change, close }) {
               glyph("check")
             )
           )
-        : h("p", { role: "status" }, "No matching models.")
+        : h("p", { role: "status" }, "No matching models. Try a different search.")
     )
   );
 }
 
-function actionButton(label, icon, onClick, disabled) {
+function actionButton(label, icon, onClick, disabled, context) {
   return h(
     "button",
-    { type: "button", className: "t3o-action", title: label, "aria-label": label, onClick, disabled },
+    { type: "button", className: "t3o-action", title: label,
+      "aria-label": context ? label + " · " + context : label, onClick, disabled },
     glyph(icon)
   );
 }
 
-function PresetTable({ lanes, catalog, edit, editing }) {
+function PresetTable({ lanes, catalog, edit, editing, fieldError }) {
   const providers = catalog.filter((p) => supportedModels(p).length);
   const initial = (p) => defaultTarget(providerId(p), supportedModels(p)[0]);
   return h(
@@ -450,9 +470,9 @@ function PresetTable({ lanes, catalog, edit, editing }) {
         };
         return h(
           "tbody",
-          { key: lane },
+          { key: lane, "data-lane": lane },
           targets.length
-            ? targets.map((target, index) => {
+            ? targets.flatMap((target, index) => {
                 const provider = providers.find((p) => providerId(p) === target.instanceId);
                 const model = supportedModels(provider).find((m) => modelId(m) === target.model);
                 const options = modelOptions(model);
@@ -460,30 +480,46 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                   ? { ...defaultTarget(target.instanceId, model).options, ...target.options }
                   : target.options;
                 const label = name + ", target " + (index + 1);
+                const invalid = fieldError?.lane === lane && fieldError.index === index ? fieldError : null;
+                const errorId = invalid && "t3o-error-" + lane + "-" + index;
                 const change = (next) =>
                   edit(
                     lane,
                     targets.map((t, i) => (i === index ? next : t))
                   );
-                const move = (delta) => {
+                const move = (event, delta) => {
+                  const group = event.currentTarget.closest("tbody");
                   const next = [...targets];
                   next.splice(index + delta, 0, ...next.splice(index, 1));
                   edit(lane, next);
+                  requestAnimationFrame(() => {
+                    const row = group.querySelector(`[data-target-index="${index + delta}"]`);
+                    const direction = delta < 0 ? "Move up" : "Move down";
+                    const action = row?.querySelector(`button[title="${direction}"]:enabled`) ??
+                      row?.querySelector('button[title^="Move"]:enabled');
+                    action?.focus();
+                  });
                 };
-                const picker = (title, current, props) =>
-                  h(Dropdown, {
+                const picker = (title, current, props) => {
+                  if (!editing) return h("span", {key:title, className:"t3o-preview-value"}, current);
+                  return h(Dropdown, {
                     key: title,
                     label: "Choose " + title + " for " + label,
                     current,
+                    errorId: title === invalid?.field ? errorId : undefined,
                     disabled: !edit || !providers.length,
                     ...props,
                   });
+                };
                 const fields = (reasoning) => {
                   const controls = options
                     .filter((o) => isEffort(o) === reasoning)
                     .map((o) => {
-                      const value = shown[o.id];
-                      const text = o.choices.find((c) => c.value === value)?.label ?? choiceLabel(value);
+                      const recorded = target.options[o.id];
+                      const missingEffort = reasoning && (!recorded || recorded === "auto" || recorded === "t3:default");
+                      const value = missingEffort ? undefined : shown[o.id];
+                      const text = missingEffort ? (editing ? "Choose effort" : "Not set") :
+                        o.choices.find((c) => c.value === value)?.label ?? choiceLabel(value);
                       const title = reasoning ? "Effort" : o.label ?? optionLabels[o.id] ?? o.id;
                       const select = (v) => change({ ...target, options: { ...shown, [o.id]: v } });
                       const items = o.choices.map((c) => ({
@@ -503,13 +539,13 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                     });
                   return controls.length ? controls : "—";
                 };
-                return h(
+                const row = h(
                   "tr",
-                  { key: index, className: index ? "t3o-fallback" : undefined },
+                  { key: index, className: index ? "t3o-fallback" : undefined, "data-target-index": index },
                   h("th", { scope: "row" }, index ? fallbackLabel(target, catalog) : name),
                   h(
                     "td",
-                    null,
+                    { "data-field": "Provider" },
                     picker("provider", provider ? providerLabel(provider) : target.instanceId, {
                       items: providers.map((p) => ({
                         id: providerId(p),
@@ -523,7 +559,7 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                   ),
                   h(
                     "td",
-                    null,
+                    { "data-field": "Model" },
                     picker("model", model ? modelLabel(model) : target.model, {
                       kind: "model",
                       disabled: !edit || !provider,
@@ -531,20 +567,20 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                         h(TargetPicker, { target, providers, change, close, pointerMotion }),
                     })
                   ),
-                  h("td", null, fields(true)),
-                  h("td", null, fields(false)),
+                  h("td", { "data-field": "Effort" }, fields(true)),
+                  h("td", { "data-field": "Variants" }, fields(false)),
                   editing &&
                     h(
                       "td",
-                      { className: "t3-orchestrator-row-actions" },
+                      { className: "t3-orchestrator-row-actions", "data-field": "Order" },
                       actionButton(
                         "Add fallback after " + label,
                         "plus",
                         () => add(index),
                         !providers.length || !edit || targets.length >= maxLaneTargets
                       ),
-                      actionButton("Move up", "up", () => move(-1), !index || !edit),
-                      actionButton("Move down", "down", () => move(1), index === targets.length - 1 || !edit),
+                      actionButton("Move up", "up", (event) => move(event,-1), !index || !edit, label),
+                      actionButton("Move down", "down", (event) => move(event,1), index === targets.length - 1 || !edit, label),
                       actionButton(
                         "Remove target",
                         "close",
@@ -553,10 +589,14 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                             lane,
                             targets.filter((_, i) => i !== index)
                           ),
-                        !edit
+                        !edit,
+                        label
                       )
                     )
                 );
+                return invalid ? [row, h("tr", {key:"error-"+index},
+                  h("td", {colSpan:6}, h("p", {id:errorId, className:"t3o-edit-error",role:"alert"}, invalid.message))
+                )] : [row];
               })
             : h(
                 "tr",
@@ -565,12 +605,12 @@ function PresetTable({ lanes, catalog, edit, editing }) {
                 h(
                   "td",
                   { colSpan: editing ? 5 : 4 },
-                  h(
+                  editing ? h(
                     "button",
                     { type: "button", disabled: !edit || !providers.length, onClick: () => add() },
                     glyph("plus"),
                     "Add target"
-                  )
+                  ) : "No target configured"
                 )
               )
         );
@@ -663,7 +703,8 @@ function HookInstallProgress({ state }) {
       "ol",
       null,
       steps.map(([key, label], i) => {
-        const phase = i < index ? "Complete" : i > index ? "Pending" : state.kind === "error" ? "Failed" : "Running";
+        const phase = i < index ? "Complete" : i > index ? "Pending" : state.kind === "error" ? "Failed" :
+          key === "confirm" ? "Waiting for you" : "Running";
         return h(
           "li",
           { key, "data-phase": phase, "aria-current": i === index ? "step" : undefined },
@@ -821,8 +862,7 @@ function DelegationSettings() {
   return h(
     "div",
     { className: "t3o-effort-preferences t3o-delegation-settings" },
-    h("strong", null, "Subagent preset enforcement"),
-    h(HookInstallProgress, { state }),
+    h("h3", null, "Subagent preset enforcement"),
     h("p", null, "Applies to T3 delegated tasks. Provider-native subagents use their provider’s configuration."),
     h(
       "div",
@@ -833,33 +873,45 @@ function DelegationSettings() {
         h("span", { className: "t3o-setup-dot", "aria-hidden": true }),
         state.message
       ),
-      h(
+      (state.action || state.kind === "checking") && h(
         "button",
         { type: "button", disabled: !state.action, onClick: () => fix() },
-        state.action === "install" ? "Install hook and restart" : "Fix routing"
+        state.action === "install" ? "Install hook and restart" :
+          state.kind === "checking" ? "Checking setup…" : "Sync preset"
       ),
       state.canRestore &&
         h("button", { type: "button", disabled: installing, onClick: () => fix("restore") }, "Restore stock archive")
-    )
+    ),
+    state.step === "complete"
+      ? h("details", {className:"t3o-install-history"},
+          h("summary", null, "Installation details"),
+          h(HookInstallProgress, { state }))
+      : h(HookInstallProgress, { state })
   );
 }
 
 function PresetSettings({ ui } = {}) {
   const all = upgradePresetCatalog(host.storage.use(presetStorageKey, presets));
   const { environments, environmentId, catalog, setEnvironment } = usePresetCatalog();
+  const hasModels = catalog.some(provider => supportedModels(provider).length);
   const [draft, setDraft] = React.useState(null);
   const [notice, setNotice] = React.useState("");
+  const [fieldError, setFieldError] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
   function edit(id, entry) {
     const base = entry ?? Object.values(all)[0] ?? presets["claude-only"];
     setDraft({ id, before: base, label: id ? base.label : "", lanes: structuredClone(base.lanes) });
     setNotice("");
+    setFieldError(null);
   }
 
   async function save(event) {
     event.preventDefault();
+    const form = event.currentTarget;
+    let storedDraft;
     setBusy(true);
     setNotice("");
+    setFieldError(null);
     try {
       const latest = upgradePresetCatalog(host.storage.get(presetStorageKey, presets));
       const id = draft.id || crypto.randomUUID();
@@ -868,11 +920,20 @@ function PresetSettings({ ui } = {}) {
       const next = validatePreset(draft.label, draft.lanes, latest, id, catalog);
       const updated = { ...latest, [id]: next };
       await host.storage.set(presetStorageKey, updated);
+      storedDraft = { ...draft, id, before: next };
       await publishMobileCatalog(updated);
       setDraft(null);
       setNotice(`Saved ${next.label}.`);
     } catch (error) {
-      setNotice(error.message);
+      if (storedDraft) setDraft(storedDraft);
+      if (error.lane) setFieldError(error);
+      else setNotice(error.message);
+      if (form) requestAnimationFrame(() => {
+        const row = error.lane && form.querySelector(`[data-lane="${error.lane}"] [data-target-index="${error.index}"]`);
+        const focus = row ? (row.querySelector('[aria-invalid="true"]:enabled') ??
+          row.querySelector('button:not([disabled])')) : form.querySelector('input, button');
+        focus?.focus();
+      });
     } finally {
       setBusy(false);
     }
@@ -912,6 +973,7 @@ function PresetSettings({ ui } = {}) {
     const lanes = editing ? draft.lanes : entry.lanes;
     const update = (lane, targets) => {
       setNotice("");
+      setFieldError(null);
       setDraft({
         id,
         before: editing ? draft.before : entry,
@@ -919,9 +981,19 @@ function PresetSettings({ ui } = {}) {
         lanes: { ...lanes, [lane]: targets },
       });
     };
-    return h(
+    const headerActions = !editing && h(
+      "div",
+      { className: "t3o-preset-actions", role: "group", "aria-label": entry.label + " actions" },
+      actionButton("Edit preset", "edit", (event) => {
+        const disclosure = event.currentTarget?.closest(".t3o-preset-card")?.querySelector("details");
+        if (disclosure) disclosure.open = true;
+        edit(id, entry);
+      }, busy || Boolean(draft)),
+      actionButton("Remove preset", "remove", () => remove(id, entry), busy || Boolean(draft))
+    );
+    const details = h(
       "details",
-      { className: "t3-orchestrator-disclosure", key: id, open: true },
+      { className: "t3-orchestrator-disclosure", open: true },
       h(
         "summary",
         {
@@ -931,27 +1003,6 @@ function PresetSettings({ ui } = {}) {
         },
         glyph(id || "layers"),
         h("span", null, entry.label),
-        !editing &&
-          actionButton(
-            "Edit preset",
-            "edit",
-            (e) => {
-              e.preventDefault();
-              if (e.currentTarget) e.currentTarget.closest("details").open = true;
-              edit(id, entry);
-            },
-            busy || Boolean(draft)
-          ),
-        !editing &&
-          actionButton(
-            "Remove preset",
-            "remove",
-            (e) => {
-              e.preventDefault();
-              return remove(id, entry);
-            },
-            busy || Boolean(draft)
-          ),
         h("span", { className: "t3-orchestrator-disclosure-chevron", "aria-hidden": true })
       ),
       h(
@@ -967,11 +1018,12 @@ function PresetSettings({ ui } = {}) {
               required: true,
               maxLength: 60,
               disabled: busy,
-              autoFocus: !id,
+              autoFocus: true,
               onChange: (e) => setDraft({ ...draft, label: e.target.value }),
             })
           ),
-        h(PresetTable, { lanes, catalog, editing, edit: busy || (draft && !editing) ? null : update }),
+        editing && notice && h("p", { className:"t3o-edit-error", role: "alert" }, notice),
+        h(PresetTable, { lanes, catalog, editing, fieldError:editing ? fieldError : null, edit: !editing || busy ? null : update }),
         editing &&
           h(
             "div",
@@ -981,23 +1033,26 @@ function PresetSettings({ ui } = {}) {
               {
                 type: "button",
                 disabled: busy,
-                onClick: () => {
+                onClick: (event) => {
+                  const heading = event.currentTarget?.closest("details")?.querySelector("summary");
                   setDraft(null);
                   setNotice("");
+                  setFieldError(null);
+                  heading?.focus();
                 },
               },
               "Cancel"
             ),
             h(
               "button",
-              { type: "submit", disabled: busy || !catalog.length, className: "t3-orchestrator-primary" },
+              { type: "submit", disabled: busy || !hasModels, className: "t3-orchestrator-primary" },
               glyph("check"),
               "Save preset"
             )
-          ),
-        editing && notice && h("p", { role: "status" }, notice)
+          )
       )
     );
+    return h("div", { className: "t3o-preset-card", key: id }, details, headerActions);
   }
   return h(
     "section",
@@ -1023,7 +1078,7 @@ function PresetSettings({ ui } = {}) {
         "Add preset"
       )
     ),
-    !catalog.length && h("p", { role: "status" }, "No supported models in this environment."),
+    !hasModels && h("p", { role: "status" }, "No supported models. Choose another provider environment."),
     !draft && notice && h("p", { role: "status" }, notice),
     draft?.id === "" && disclosure("", { label: "New preset" }),
     Object.entries(all).map(([id, entry]) => disclosure(id, entry))

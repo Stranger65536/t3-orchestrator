@@ -83,8 +83,9 @@ async function readHookTarget(file, key) {
 async function verifiedDigest(file, patch) {
   const digest = sha256(await readHookTarget(file, patch.key));
   if (patch.runtime) {
-    const keepRuntime = patch.upgrades?.some(upgrade => upgrade.before === digest && upgrade.keepRuntime);
-    const expected = digest === patch.after || keepRuntime ? patch.runtime.after : patch.runtime.before;
+    const upgrade = patch.upgrades?.find(upgrade => upgrade.before === digest);
+    const expected = digest === patch.after || upgrade?.keepRuntime
+      ? patch.runtime.after : upgrade?.runtimeBefore ?? patch.runtime.before;
     if (sha256(await readHookTarget(file, patch.runtime.key)) !== expected)
       throw new Error("The T3EX runtime does not match the expected hook version.");
   }

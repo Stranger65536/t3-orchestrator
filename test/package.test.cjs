@@ -29,7 +29,7 @@ test("clean checkout produces identical package bytes and all pinned upgrades", 
   const text = first.at(-1).toString();
   const patch = JSON.parse(text.match(/^const HOOK_PATCH = (.*);$/m)[1]);
   assert.deepEqual(patch,makePatch());
-  assert.equal(patch.upgrades.length,4);
+  assert.equal(patch.upgrades.length,5);
   const server = path.join(dir,"dist/package/server.mjs");
   const lib = await import(pathToFileURL(server));
   const handlers = {};
@@ -67,6 +67,14 @@ test("clean checkout produces identical package bytes and all pinned upgrades", 
   await worker.stageHookArchive({archive:stage, stage:upgraded, patch:menuPatch});
   assert.equal(readAsar(upgraded).read("main").toString(),"menu");
   assert.equal(readAsar(upgraded).read("runtime").toString(),"new");
+  const refreshed = stage + ".refresh";
+  await worker.stageHookArchive({archive:upgraded, stage:refreshed, patch:{
+    ...mini, after:sha256("refreshed"),
+    upgrades:[{before:menuPatch.after, runtimeBefore:runtime.after, edits:[{from:"menu",to:"refreshed"}]}],
+    runtime:{...runtime, after:sha256("fixed"),
+      upgrades:[{before:runtime.after, edits:[{from:"new",to:"fixed"}]}]},
+  }});
+  assert.equal(readAsar(refreshed).read("runtime").toString(),"fixed");
   const activePlan=path.join(dir,"active.json"), file=path.join(dir,"launch.json");
   const job={archive,activePlan,token:"first",backup:archive+".backup",stage:archive+".pending",operation:"install"};
   async function prepare(plan){

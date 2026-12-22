@@ -31,7 +31,9 @@ Open **Settings → Extensions → T3 Orchestrator → Settings**. Presets start
 
 The resolver checks the configured targets in order. Project provider availability, model access, and scoped usage limits can move selection down the chain. The composer status names a fallback when selected. A later turn can return to a higher-priority target when it recovers.
 
-On desktop, automatic resubmission requires an explicit pre-acceptance quota, availability or access rejection with no run ID. An accepted turn stays with its provider. Content and safety refusals do not trigger fallback. The desktop hook reconsiders a rejected target after its reset time, or after one minute for a usage limit and five minutes for model availability or access when no reset time is reported. Rejection timers are scoped to the mounted thread. Mobile resolves the next ordinary turn against the live provider catalog.
+On desktop, automatic resubmission requires an explicit pre-acceptance quota, availability or access rejection with no run ID. When an accepted run ends with a confirmed usage-limit error, the backend hook can continue it with the next eligible model in the active named preset. The continuation uses T3's context handoff and skips targets already passed in the chain. A pending question, another queued or active run, or a snoozed thread prevents automatic continuation. When the preset has no eligible fallback, T3's normal recovery settings apply.
+
+Content and safety refusals do not trigger fallback. The desktop hook reconsiders a rejected target after its reset time, or after one minute for a usage limit and five minutes for model availability or access when no reset time is reported. Rejection timers are scoped to the mounted thread. Mobile resolves the next ordinary turn against the live provider catalog.
 
 A provider change can require confirmation on desktop and may replace the active provider session. Desktop continuations, idle compaction and unrelated slash commands keep T3's native behavior.
 

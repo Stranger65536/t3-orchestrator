@@ -69,6 +69,7 @@ const {
   settings: (component) => settings.push(component),
   React: {
     useLayoutEffect() {},
+    useEffect() {},
     useState: (value) => [typeof value === "function" ? value() : value, () => {}],
     useRef: (value) => ({ current: value }),
   },
@@ -291,7 +292,7 @@ test("settings can add, edit, and remove a preset while retaining the built-in p
   function control(tag, label, presetId) {
     cursor = 0;
     const tree = renderSettings();
-    const scope = presetId ? find(tree, (item) => item.tag === "details" && item.props.key === presetId) : tree;
+    const scope = presetId ? find(tree, (item) => item.props?.className === "t3o-preset-card" && item.props.key === presetId) : tree;
     const node = find(
       scope,
       (item) =>
@@ -307,7 +308,8 @@ test("settings can add, edit, and remove a preset while retaining the built-in p
 
   cursor = 0;
   const initial = renderSettings();
-  const disclosures = initial.children.filter((child) => child?.tag === "details");
+  const disclosures = initial.children.filter((child) => child?.props?.className === "t3o-preset-card")
+    .map(card => card.children[0]);
   assert.equal(disclosures.length, 4);
   assert.ok(disclosures.every((item) => item.props.open === true));
   assert.equal(
@@ -434,7 +436,7 @@ test("effort scrubbing clamps to catalog choices and keyboard focus follows sele
   let captured;
   const rail = {
     getBoundingClientRect: () => ({ top: 20, height: 96 }),
-    parentElement: { querySelectorAll: () => [] },
+    parentElement: { querySelectorAll: () => items.map(() => ({setAttribute() {}, removeAttribute() {}})) },
     style: { setProperty() {}, removeProperty() {} },
     querySelector: () => null,
     releasePointerCapture: () => {

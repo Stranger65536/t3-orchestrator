@@ -77,10 +77,11 @@ function speedIcon(value) {
   return /ultra.?fast|turbo/i.test(value) ? "turbo" : /priority|fast/i.test(value) ? "quick" : null;
 }
 
-function Dropdown({ label, current, icon, items, select, disabled, content, kind = "choice" }) {
+function Dropdown({ label, current, icon, items, select, disabled, content, kind = "choice", errorId }) {
   const [open, setOpen] = React.useState(false);
   const trigger = React.useRef(null);
   const popup = React.useRef(null);
+  const openAt = React.useRef(null);
   const close = () => {
     popup.current?.hidePopover();
     trigger.current?.focus({ preventScroll: true });
@@ -94,29 +95,40 @@ function Dropdown({ label, current, icon, items, select, disabled, content, kind
       const r = button.getBoundingClientRect();
       const left = Math.max(8, Math.min(r.left, win.innerWidth - panel.offsetWidth - 8));
       const above = r.bottom + panel.offsetHeight + 12 > win.innerHeight && r.top > win.innerHeight - r.bottom;
+      const preferredTop = above ? r.top - panel.offsetHeight - 5 : r.bottom + 5;
       panel.style.left = left + "px";
-      panel.style.top = Math.max(8, above ? r.top - panel.offsetHeight - 5 : r.bottom + 5) + "px";
+      panel.style.top = Math.max(8, Math.min(preferredTop, win.innerHeight - panel.offsetHeight - 8)) + "px";
       panel.style.transformOrigin = r.left + r.width / 2 - left + "px " + (above ? "bottom" : "top");
     }
     panel.showPopover({ source: button });
     position();
     const observer = new ResizeObserver(position);
     observer.observe(panel);
-    win.addEventListener("scroll", position, true);
-    win.addEventListener("resize", position);
-    const focus =
+    let frame = 0;
+    const schedulePosition = (event) => {
+      if (event?.target instanceof Node && panel.contains(event.target)) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(position);
+    };
+    win.addEventListener("scroll", schedulePosition, true);
+    win.addEventListener("resize", schedulePosition);
+    const focus = openAt.current ?
+      panel.querySelector(openAt.current === "last" ? "button:last-child" : "button") :
       panel.querySelector("input") ??
       panel.querySelector('[aria-pressed="true"], [aria-checked="true"]') ??
       panel.querySelector("button");
     focus?.focus({ preventScroll: true });
+    openAt.current = null;
     if (focus && !content) panel.scrollTop = Math.max(0, focus.offsetTop - panel.clientHeight / 2);
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
-      win.removeEventListener("scroll", position, true);
-      win.removeEventListener("resize", position);
+      win.removeEventListener("scroll", schedulePosition, true);
+      win.removeEventListener("resize", schedulePosition);
     };
   }, [open]);
   function navigate(event) {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -126,15 +138,23 @@ function Dropdown({ label, current, icon, items, select, disabled, content, kind
     if (content) return;
     const rows = [...popup.current.querySelectorAll("button")];
     const at = rows.indexOf(event.target);
+    if (event.key === "Tab") {
+      close();
+      return;
+    }
     const next = {
       ArrowDown: (at + 1) % rows.length,
       ArrowUp: (at + rows.length - 1) % rows.length,
       Home: 0,
       End: rows.length - 1,
     }[event.key];
-    if (rows[next]) {
+    const matching = event.key.length === 1 && event.key.trim() && !event.metaKey && !event.ctrlKey && !event.altKey
+      ? [...rows.slice(at + 1), ...rows.slice(0, at + 1)]
+          .find(row => row.dataset.label.toLowerCase().startsWith(event.key.toLowerCase()))
+      : null;
+    if (rows[next] || matching) {
       event.preventDefault();
-      rows[next].focus();
+      (rows[next] ?? matching).focus();
     }
   }
   return h(
@@ -149,8 +169,17 @@ function Dropdown({ label, current, icon, items, select, disabled, content, kind
         className: "t3-orchestrator-trigger t3o-trigger",
 
         "aria-label": label + ", " + current,
+        "aria-invalid": errorId ? true : undefined,
+        "aria-describedby": errorId,
         "aria-expanded": open,
         "aria-haspopup": content ? "dialog" : "menu",
+        onKeyDown: (event) => {
+          if (content || open || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
+          event.preventDefault();
+          trigger.current.dataset.pointerMotion = "false";
+          openAt.current = event.key === "ArrowUp" ? "last" : "first";
+          setOpen(true);
+        },
         onClick: (event) => {
           trigger.current.dataset.pointerMotion = String(event.detail > 0);
           setOpen(!open);
@@ -186,12 +215,15 @@ function Dropdown({ label, current, icon, items, select, disabled, content, kind
         content
           ? content(close, trigger.current.dataset.pointerMotion === "true")
           : items.map((item) =>
-              h(
+              h(React.Fragment, { key: String(item.id) },
+                item.group && h("div", {className:"t3o-menu-group",role:"presentation"},item.group),
+                h(
                 "button",
                 {
                   type: "button",
                   role: "menuitemradio",
-                  key: String(item.id),
+                  tabIndex: -1,
+                  "data-label": item.label,
                   "aria-checked": item.checked,
                   onClick: () => {
                     close();
@@ -201,6 +233,7 @@ function Dropdown({ label, current, icon, items, select, disabled, content, kind
                 glyph(item.icon, kind === "role" || kind === "preset"),
                 h("span", null, item.label, item.detail && h("small", null, item.detail)),
                 item.checked && glyph("check")
+                )
               )
             )
       )
