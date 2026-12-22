@@ -13,6 +13,6 @@ All six demos are UI reenactments with example data. They follow the controls an
 | Android | Send the preset command, choose an option, and see the next turn’s routing notice |
 | Hook | Review the installer, show archive progress, and confirm enforcement after restart |
 
-The clips use 40 ms motion samples and hold settled states long enough to read the result. WebP and GIF come from the same frames. The static PNGs carry the main result for readers who keep the demos closed.
+The clips use 40 ms motion samples and hold settled states long enough to read the result. WebP and GIF come from the same frames. The inline GIFs repeat while visible so readers can see the full sequence after opening a disclosure. The WebP versions play once. The static PNGs carry the main result for readers who keep the demos closed.
 
 The independent transparent logo was generated with ImageGen.
