@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.17.2
+
+- Added a T3EX installation quick start for Windows, Linux, and macOS based on the English upstream guide.
+- Documented that Orchestrator testing covers only shared-data mode.
+- Updated the fallback demo and still image to show Claude Sonnet 5.6.
+
 ## v0.17.1
 
 - Updated built-in Claude only and Claude + Codex presets to Sonnet 5.6 at Medium effort and Opus 5.6 at High effort.

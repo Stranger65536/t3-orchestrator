@@ -2,6 +2,8 @@
 
 [Back to T3 Orchestrator](../README.md)
 
+Start with the [T3EX host quick start](../README.md#install-t3-code-extensions) if you do not have T3EX installed. Orchestrator has been tested only with T3EX's default shared-data mode. The separate `--isolated` profile remains unverified.
+
 ## Compatibility and permissions
 
 | Component | Requirement |

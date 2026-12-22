@@ -7,7 +7,8 @@
 <p align="center"><strong>Choose a role. Set a model preset. Keep the thread on its configured routes.</strong></p>
 
 <p align="center">
-  <a href="#install">Install</a> ·
+  <a href="#install-t3-code-extensions">Install T3EX</a> ·
+  <a href="#install">Install Orchestrator</a> ·
   <a href="#feature-tour">Feature tour</a> ·
   <a href="docs/usage.md">User guide</a> ·
   <a href="docs/publishing.md">Publishing</a>
@@ -18,6 +19,30 @@ T3 Orchestrator is an independent extension for **T3 Code Extensions (T3EX)**. I
 > [!IMPORTANT]
 > **Run T3 Orchestrator on its own.** We strongly recommend disabling Model Advisor and removing its agent routing instructions before enabling Orchestrator. Both can steer model, effort, and delegation choices, which can lead to conflicting routes and extra confirmations.
 
+## Install T3 Code Extensions
+
+T3 Orchestrator runs inside [T3 Code Extensions (T3EX)](https://github.com/ZiHao256/t3code-extensions/blob/v0.14.1/README.en.md). Install the official [T3 Code (Beta) 0.1.17](https://github.com/pingdotgg/t3code/releases/tag/v0.1.17) for your platform first. You'll also need Git and Node.js 22 or later.
+
+> [!NOTE]
+> **Tested in non-isolated mode only.** The commands below use T3EX's shared-data mode. It shares the T3 data directory with the official app. Quit the official app before installing and run only one of the two apps at a time. Orchestrator has not been tested with `--isolated`.
+
+Use PowerShell on Windows or a terminal on Linux or macOS. These commands pin T3EX to v0.14.1, the reference host build for Orchestrator.
+
+```text
+git clone --branch v0.14.1 https://github.com/ZiHao256/t3code-extensions.git
+cd t3code-extensions
+node install.cjs install
+node install.cjs status
+```
+
+| Platform | Before running the installer | Open T3EX after installation |
+|---|---|---|
+| Windows x64 | Use the official installer. If T3 Code is outside the default install location, pass its installation directory as the final argument to `node install.cjs install`. | **T3 Code Extensions** in the Start menu |
+| Linux x64 or arm64 | Run as your desktop user. If the official app is unavailable in its default location, pass the matching official `.deb` or `.AppImage` as the final argument. On Ubuntu the installer may prompt for permission to set up its AppArmor profile. | **T3 Code Extensions** in the applications menu |
+| macOS | Place the official **T3 Code (Beta).app** in `/Applications` before running the commands. | `~/Applications/T3 Code Extensions.app` |
+
+See the [upstream English installation guide](https://github.com/ZiHao256/t3code-extensions/blob/v0.14.1/docs/install.en.md) for platform details and troubleshooting.
+
 ## Install
 
 **Requires T3EX targeting T3 Code 0.1.17** and a supported backend archive. See the [compatibility and permissions guide](docs/install.md) before applying the hook.
@@ -26,7 +51,7 @@ T3 Orchestrator is an independent extension for **T3 Code Extensions (T3EX)**. I
 2. Find **T3 Orchestrator** in Community and select **Install**, or paste `https://github.com/Stranger65536/t3-orchestrator` and select **Add**. The community entry becomes discoverable after the repository is public and GitHub indexes its topic.
 3. Open **T3 Orchestrator → Settings → Install hook and restart**. Review the backup and restart details in the external installer, then type `YES`. Reopen the thread when T3EX returns.
 
-**ZIP option.** Download `t3-orchestrator-0.17.1.zip` from [GitHub Releases](https://github.com/Stranger65536/t3-orchestrator/releases) and use **Browse → Upload ZIP**. The ZIP follows the same hook setup. Maintainers can [build it locally](docs/publishing.md).
+**ZIP option.** Download `t3-orchestrator-0.17.2.zip` from [GitHub Releases](https://github.com/Stranger65536/t3-orchestrator/releases) and use **Browse → Upload ZIP**. The ZIP follows the same hook setup. Maintainers can [build it locally](docs/publishing.md).
 
 ## Feature tour
 
