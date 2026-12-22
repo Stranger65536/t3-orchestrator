@@ -1,32 +1,43 @@
 <p align="center">
-  <img src="docs/media/logo.png" alt="" width="144">
+  <img src="docs/media/logo.png" alt="" width="88" height="88">
 </p>
 
 <h1 align="center">T3 Orchestrator</h1>
 
-<p align="center"><strong>Choose a role. Set a model preset. Keep the thread on its configured routes.</strong></p>
+<p align="center">Choose how a T3 thread and its delegated tasks use models.</p>
 
 <p align="center">
-  <a href="#install-t3-code-extensions">Install T3EX</a> ·
-  <a href="#install">Install Orchestrator</a> ·
+  <a href="#install">Install</a> ·
   <a href="#feature-tour">Feature tour</a> ·
-  <a href="docs/usage.md">User guide</a> ·
-  <a href="docs/publishing.md">Publishing</a>
+  <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
-T3 Orchestrator is an independent extension for **T3 Code Extensions (T3EX)**. It gives each thread a role and model preset. A preset defines the model, effort, variant, and ordered fallbacks for the main session and T3 delegated tasks. Use the desktop composer or switch the same thread's settings from Android.
+T3 Orchestrator adds **Role** and **Preset** beside Attach in T3 Code Extensions. Pick what the thread should do, then choose a preset to set its provider, model, effort, and fallback order.
+
+![T3EX composer in a reenactment, with Build and Claude + Codex selected and Sonnet 5.6 at Medium effort](docs/media/composer.png)
+
+## Install
+
+Already have **T3 Code Extensions (T3EX)** targeting T3 Code 0.1.17? Start here. Otherwise, [install T3EX first](#install-t3-code-extensions).
 
 > [!IMPORTANT]
-> **Run T3 Orchestrator on its own.** We strongly recommend disabling Model Advisor and removing its agent routing instructions before enabling Orchestrator. Both can steer model, effort, and delegation choices, which can lead to conflicting routes and extra confirmations.
+> **Disable Model Advisor and remove its routing instructions before enabling Orchestrator.** Both extensions can steer the same routing decisions.
 
-## Install T3 Code Extensions
+1. Open **Settings → Extensions → Browse**.
+2. Find **T3 Orchestrator** in Community and select **Install**. You can also add this repository by its URL.
+3. Open **T3 Orchestrator → Settings** and choose **Install hook and restart** to enforce presets for delegated tasks.
+4. Review the backup and restart in the external installer, then type `YES`. Reopen your thread when T3EX returns.
 
-T3 Orchestrator runs inside [T3 Code Extensions (T3EX)](https://github.com/ZiHao256/t3code-extensions/blob/v0.14.1/README.en.md). Install the official [T3 Code (Beta) 0.1.17](https://github.com/pingdotgg/t3code/releases/tag/v0.1.17) for your platform first. You'll also need Git and Node.js 22 or later.
+For a manual install, download `t3-orchestrator-0.17.3.zip` from [Releases](https://github.com/Stranger65536/t3-orchestrator/releases). Use **Browse → Upload ZIP**, then follow the same hook setup.
+
+### Install T3 Code Extensions
+
+Install [T3 Code (Beta) 0.1.17](https://github.com/pingdotgg/t3code/releases/tag/v0.1.17), Git, and Node.js&nbsp;22+.
 
 > [!NOTE]
-> **Tested in non-isolated mode only.** The commands below use T3EX's shared-data mode. It shares the T3 data directory with the official app. Quit the official app before installing and run only one of the two apps at a time. Orchestrator has not been tested with `--isolated`.
+> **Orchestrator was tested in non-isolated mode.** T3EX shares the T3 data directory with the official app in this mode. Quit the official app before installing, and run one app at a time.
 
-Use PowerShell on Windows or a terminal on Linux or macOS. These commands pin T3EX to v0.14.1, the reference host build for Orchestrator.
+Use PowerShell on Windows or a terminal on Linux and macOS.
 
 ```text
 git clone --branch v0.14.1 https://github.com/ZiHao256/t3code-extensions.git
@@ -35,77 +46,161 @@ node install.cjs install
 node install.cjs status
 ```
 
-| Platform | Before running the installer | Open T3EX after installation |
-|---|---|---|
-| Windows x64 | Use the official installer. If T3 Code is outside the default install location, pass its installation directory as the final argument to `node install.cjs install`. | **T3 Code Extensions** in the Start menu |
-| Linux x64 or arm64 | Run as your desktop user. If the official app is unavailable in its default location, pass the matching official `.deb` or `.AppImage` as the final argument. On Ubuntu the installer may prompt for permission to set up its AppArmor profile. | **T3 Code Extensions** in the applications menu |
-| macOS | Place the official **T3 Code (Beta).app** in `/Applications` before running the commands. | `~/Applications/T3 Code Extensions.app` |
+- **Windows x64.** Open **T3 Code Extensions** from Start. For a nonstandard T3 Code install, pass its folder as the last argument to `node install.cjs install`.
+- **Linux x64 or arm64.** Run as your desktop user. If needed, pass the matching official `.deb` or `.AppImage` as the last argument. Ubuntu may prompt to set up AppArmor. Open **T3 Code Extensions** from the applications menu.
+- **macOS.** Put the official app in `/Applications` before installing. Open `~/Applications/T3 Code Extensions.app`.
 
-See the [upstream English installation guide](https://github.com/ZiHao256/t3code-extensions/blob/v0.14.1/docs/install.en.md) for platform details and troubleshooting.
-
-## Install
-
-**Requires T3EX targeting T3 Code 0.1.17** and a supported backend archive. See the [compatibility and permissions guide](docs/install.md) before applying the hook.
-
-1. Open **Settings → Extensions → Browse** in T3EX.
-2. Find **T3 Orchestrator** in Community and select **Install**, or paste `https://github.com/Stranger65536/t3-orchestrator` and select **Add**. The community entry becomes discoverable after the repository is public and GitHub indexes its topic.
-3. Open **T3 Orchestrator → Settings → Install hook and restart**. Review the backup and restart details in the external installer, then type `YES`. Reopen the thread when T3EX returns.
-
-**ZIP option.** Download `t3-orchestrator-0.17.3.zip` from [GitHub Releases](https://github.com/Stranger65536/t3-orchestrator/releases) and use **Browse → Upload ZIP**. The ZIP follows the same hook setup. Maintainers can [build it locally](docs/publishing.md).
+See the [T3EX English installation guide](https://github.com/ZiHao256/t3code-extensions/blob/v0.14.1/docs/install.en.md) for host-specific help.
 
 ## Feature tour
 
-### Set the role and preset per thread
+[Composer](#choose-a-role-and-preset) · [Preset editor](#edit-a-model-preset) · [Fallback](#fall-back-and-recover) · [Subagents](#inspect-delegated-routes) · [Android](#switch-from-android) · [Hook](#manage-the-hook)
 
-Use **Role** and **Preset** beside Attach. Choose from 19 roles and four built-in presets, or create your own. **Default** keeps your selected model, and manually choosing a different model returns the thread to Default.
+Each demo opens here. The stills and instructions show the outcome without motion. The demos are UI reenactments using example data.
 
-![Desktop composer opens the role menu and the preset menu beside Attach](docs/media/composer.gif)
+### Choose a role and preset
 
-[Still frame](docs/media/composer.png) · [Roles and built-in presets](docs/usage.md#roles-and-presets)
+Pair **Build**, **Plan**, **Quick**, **Orchestrator**, or a specialist role with a preset.
 
-### Build a preset with exact model options
+| Built-in preset | Routes through |
+| --- | --- |
+| Claude only | Claude |
+| Codex only | Codex |
+| Claude + Codex | Both providers, in the configured order |
+| DeepSeek 1214 via OpenCode | OpenCode |
 
-Edit a preset in its settings table. Search the selected provider's models, adjust supported effort and variants, and add, remove, or reorder fallback rows. Preview, rename, or remove a preset from the same settings page.
+**Default** uses the model selected in T3. Changing the model manually returns the thread to Default and shows how to restore the previous preset.
 
-![Preset editor shows a model search and an indented fallback row with its own effort and variant](docs/media/preset-editor.gif)
+<details>
+<summary>Browse all 19 roles</summary>
 
-[Still frame](docs/media/preset-editor.png) · [Preset editor guide](docs/usage.md#edit-a-preset)
+- **Thread roles** — Orchestrator, Plan, Build, Quick
+- **Planning and research** — Plan Consultant, Plan Reviewer, Oracle, Explorer, Librarian, Profiler, Plan Writer
+- **Implementation and review** — Test Engineer, Code Reviewer, Security Reviewer, Build Helper, npm Helper, CI Helper, Multimodal Reviewer
+- **Coaching** — Comprehension Coach
 
-### Fall back when a provider is unavailable
+</details>
 
-The first available configured target wins. The composer shows the active model, effort, and any fallback. When the primary becomes available again, a later turn can use it. The diagram illustrates a quota or availability change.
+<details>
+<summary>Watch role and preset selection</summary>
 
-![Illustration of a Claude primary switching to Codex and returning when available](docs/media/fallback.gif)
+<img src="docs/media/composer.webp" alt="The role menu selects Build, then the preset menu selects Claude plus Codex and the composer shows Sonnet 5.6 at Medium effort." width="768" height="480" loading="lazy">
 
-[Still frame](docs/media/fallback.png) · [Fallback and retry rules](docs/usage.md#fallback-and-recovery)
+[Open the GIF version](docs/media/composer.gif).
 
-### See how T3 delegated tasks were routed
+</details>
 
-Use a configured role prefix such as `[Librarian]` in a T3 delegated task title. The hook applies the thread preset's route. Role labels and recorded model effort are visible in task details, with independent visibility switches for sessions and subagents.
+### Edit a model preset
 
-![T3 Subagents panel and the switches for session and subagent effort details](docs/media/delegation.gif)
+In **Orchestrator Settings**, choose **Add preset** or edit an existing preset.
 
-[Still frame](docs/media/delegation.png) · [Delegation scope](docs/usage.md#delegated-tasks)
+Pick a provider, search its models, and set **Effort** and **Variants**. Use **Order** to change the fallback&nbsp;sequence.
+
+**Save preset** updates threads using it. **Cancel** discards the draft. Removing a preset resets those threads to Default.
+
+In a picker, use the arrow keys to move, Enter to select, and Escape to&nbsp;close.
+
+![Reenacted preset editor showing provider, model, effort, variant, and ordered targets](docs/media/preset-editor.png)
+
+<details>
+<summary>Watch model search and fallback ordering</summary>
+
+<img src="docs/media/preset-editor.webp" alt="A model search finds Astra and a fallback target moves up while retaining its effort and variant." width="768" height="480" loading="lazy">
+
+[Open the GIF version](docs/media/preset-editor.gif).
+
+</details>
+
+### Fall back and recover
+
+The resolver checks targets in order. The composer shows the selected model and its&nbsp;effort.
+
+A quota, availability, or access rejection can trigger fallback before the run&nbsp;starts.
+
+After a confirmed usage-limit failure, the hook can resume on an eligible target using a context&nbsp;handoff.
+
+Pending questions, queued or active runs, and snoozed threads prevent automatic continuation. When a higher-priority target recovers, a later turn can use it.
+
+![Reenactment of a Claude usage-limit failure followed by a Codex fallback and a completed context handoff](docs/media/fallback.png)
+
+<details>
+<summary>Watch the quota handoff and recovery sequence</summary>
+
+<img src="docs/media/fallback.webp" alt="Sonnet hits a usage limit. Sol continues after a completed context handoff, and Claude can serve a later turn." width="768" height="480" loading="lazy">
+
+[Open the GIF version](docs/media/fallback.gif).
+
+</details>
+
+### Inspect delegated routes
+
+Start the title of a T3 delegated task with the exact role in brackets, such as `[Librarian] Check the SDK migration`. The hook applies that role’s route from the active preset. Provider-native subagents use their provider’s configuration.
+
+The Subagents panel shows the role and model. Enable effort display separately for sessions and subagents. The label appears when T3 or the provider recorded effort.
+
+![Reenacted Subagents panel showing a Librarian task, its model, and its recorded effort](docs/media/delegation.png)
+
+<details>
+<summary>Watch subagent route inspection</summary>
+
+<img src="docs/media/delegation.webp" alt="Enabling subagent effort adds Medium beside the Librarian's model, and the completed task opens its details." width="768" height="480" loading="lazy">
+
+[Open the GIF version](docs/media/delegation.gif).
+
+</details>
 
 ### Switch from Android
 
-Type `/t3-orchestrator` in a connected thread to find the mode and preset commands. The question shows the current setup, offers Cancel, and applies changes to the next ordinary turn. Desktop picks up the selection. This demo illustrates the Android flow.
+Connect Android to a T3EX environment with the current hook. Open the thread on desktop once after upgrading so its selections and custom presets sync.
 
-![Simulated Android slash menu, current-preset question, and routing notices](docs/media/android.gif)
+In the connected thread, type `/t3-orchestrator` and send one command by itself.
 
-[Still frame](docs/media/android.png) · [Android setup and commands](docs/usage.md#android)
+- `/t3-orchestrator-mode` opens the role picker.
+- `/t3-orchestrator-preset` opens the preset picker.
 
-### Install, verify, and restore the hook
+The question shows the current setup and offers **Cancel**. Changes apply to the next ordinary turn.
 
-The installer shows what it will replace, saves a backup, and verifies the hook after restarting T3EX. Settings shows enforcement status and offers **Restore stock archive** when a verified stock backup is available.
+Routing notices show the selection at the start and upon successful&nbsp;completion.
 
-![Installer sequence followed by the completed enforcement panel and Restore stock archive button](docs/media/hook.gif)
+![Android reenactment showing the current Codex only preset, Claude plus Codex, and Cancel](docs/media/android.png)
 
-[Still frame](docs/media/hook.png) · [Hook install, repair, and rollback](docs/install.md#configure-the-hook)
+<details>
+<summary>Watch the Android preset question</summary>
+
+<img src="docs/media/android.webp" alt="The Android preset command opens a question with the current preset and Cancel. Selecting Claude plus Codex changes the next ordinary turn." width="768" height="480" loading="lazy">
+
+[Open the GIF version](docs/media/android.gif).
+
+</details>
+
+### Manage the hook
+
+The installer verifies the backend archive and stages the change. It saves a backup and restarts T3EX.
+
+Use **Sync preset** if Settings reports a mismatch. **Restore stock archive** requires a verified backup.
+
+Restoring the archive preserves the installed extension and your saved&nbsp;presets.
+
+![Reenacted hook settings with verified enforcement and the Restore stock archive action](docs/media/hook.png)
+
+<details>
+<summary>Watch hook confirmation, restart, and verification</summary>
+
+<img src="docs/media/hook.webp" alt="The external installer waits for YES, stages the hook, saves a backup, restarts T3EX, and returns to verified preset enforcement." width="768" height="480" loading="lazy">
+
+[Open the GIF version](docs/media/hook.gif).
+
+</details>
+
+## Troubleshooting
+
+- **Resolver update required.** Choose **Install hook and restart** in Settings.
+- **Unsupported archive.** Check the T3EX and T3 Code versions. The installer only patches recognized backends.
+- **No exact target.** Check provider access, model availability, and the configured effort and variant.
+- **Android command missing.** Reconnect to the updated environment and open the thread on desktop once.
+- **Effort missing.** Older entries may have a model with no recorded effort.
+- **Installer failed.** Read the current step and the terminal output. Keep the backup and its receipt together.
 
 ## Project links
 
-- [Troubleshooting](docs/install.md#troubleshooting)
-- [Contributing](CONTRIBUTING.md)
-- [Changelog](CHANGELOG.md)
-- [MIT license](LICENSE) and [bundled T3EX MIT notice](tools/t3ex/LICENSE)
+[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Publishing](docs/publishing.md) · [MIT license](LICENSE) · [Bundled T3EX notice](tools/t3ex/LICENSE)

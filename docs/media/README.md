@@ -1,16 +1,18 @@
 # Feature tour media
 
-The README links to a PNG still for every captioned GIF.
+The README is the complete tour. Each section pairs a static preview or a text summary with an expandable demo. Animated WebP plays inside the disclosure, with a GIF version available from the same section.
 
-| Demo | Source |
+All six demos are UI reenactments with example data. They follow the controls and wording of the Orchestrator interface. The Android and installer sequences illustrate their host workflows.
+
+| Demo | Interaction shown |
 |---|---|
-| Composer | Cropped Windows T3EX captures of the composer and its two menus |
-| Preset editor | Cropped Windows T3EX captures of the editor, model search and an unsaved fallback row |
-| Fallback | Diagram of primary, fallback and recovery states |
-| Delegation | Cropped Windows T3EX captures of completed demo tasks and effort switches |
-| Android | Illustration of the native menu and question flow |
-| Hook | Illustrated installer sequence and the Windows T3EX enforcement panel |
+| Composer | Choose Build, select Claude + Codex, and see the resolved model and effort |
+| Preset editor | Search for an exact model and move a fallback while retaining its options |
+| Fallback | Show a confirmed usage limit, a pending context handoff, completion, and a later return to the primary |
+| Delegation | Enable effort display and inspect a completed Librarian task |
+| Android | Send the preset command, choose an option, and see the next turn’s routing notice |
+| Hook | Review the installer, show archive progress, and confirm enforcement after restart |
 
-The independent logo is a transparent PNG generated with the built-in ImageGen tool. Prompt:
+The clips use 40 ms motion samples and hold settled states long enough to read the result. WebP and GIF come from the same frames. The static PNGs carry the main result for readers who keep the demos closed.
 
-> Original square logo glyph for an independent developer tool called T3 Orchestrator. No text, no letters. A bold, clear monoline routing symbol: one input line entering from left, gently routing through a circular junction into three neatly spaced right-facing endpoints, with one route in clear soft mint and the two fallback routes in shades of blue-violet. Compact balanced geometric silhouette, subtly rounded line caps, flat fill, no gradients, no shadows, no mockups, no decoration. Distinct from existing T3 product branding. Generous 18% transparent margin, native transparent background, sharp shapes designed to read at 48 px.
+The independent transparent logo was generated with ImageGen.
