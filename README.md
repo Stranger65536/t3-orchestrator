@@ -84,9 +84,9 @@ Pair **Build**, **Plan**, **Quick**, **Orchestrator**, or a specialist role with
 <details>
 <summary>Watch role and preset selection</summary>
 
-<img src="docs/media/composer.webp" alt="The role menu selects Build, then the preset menu selects Claude plus Codex and the composer shows Sonnet 5.6 at Medium effort." width="768" height="480" loading="lazy">
+![The role menu selects Build, then the preset menu selects Claude plus Codex and the composer shows Sonnet 5.6 at Medium effort.](docs/media/composer.gif)
 
-[Open the GIF version](docs/media/composer.gif).
+[Open the smaller WebP version](docs/media/composer.webp).
 
 </details>
 
@@ -105,9 +105,9 @@ In a picker, use the arrow keys to move, Enter to select, and Escape to&nbsp;clo
 <details>
 <summary>Watch model search and fallback ordering</summary>
 
-<img src="docs/media/preset-editor.webp" alt="A model search finds Astra and a fallback target moves up while retaining its effort and variant." width="768" height="480" loading="lazy">
+![A model search finds Astra and a fallback target moves up while retaining its effort and variant.](docs/media/preset-editor.gif)
 
-[Open the GIF version](docs/media/preset-editor.gif).
+[Open the smaller WebP version](docs/media/preset-editor.webp).
 
 </details>
 
@@ -126,9 +126,9 @@ Pending questions, queued or active runs, and snoozed threads prevent automatic 
 <details>
 <summary>Watch the quota handoff and recovery sequence</summary>
 
-<img src="docs/media/fallback.webp" alt="Sonnet hits a usage limit. Sol continues after a completed context handoff, and Claude can serve a later turn." width="768" height="480" loading="lazy">
+![Sonnet hits a usage limit. Sol continues after a completed context handoff, and Claude can serve a later turn.](docs/media/fallback.gif)
 
-[Open the GIF version](docs/media/fallback.gif).
+[Open the smaller WebP version](docs/media/fallback.webp).
 
 </details>
 
@@ -143,9 +143,9 @@ The Subagents panel shows the role and model. Enable effort display separately f
 <details>
 <summary>Watch subagent route inspection</summary>
 
-<img src="docs/media/delegation.webp" alt="Enabling subagent effort adds Medium beside the Librarian's model, and the completed task opens its details." width="768" height="480" loading="lazy">
+![Enabling subagent effort adds Medium beside the Librarian's model, and the completed task opens its details.](docs/media/delegation.gif)
 
-[Open the GIF version](docs/media/delegation.gif).
+[Open the smaller WebP version](docs/media/delegation.webp).
 
 </details>
 
@@ -167,9 +167,9 @@ Routing notices show the selection at the start and upon successful&nbsp;complet
 <details>
 <summary>Watch the Android preset question</summary>
 
-<img src="docs/media/android.webp" alt="The Android preset command opens a question with the current preset and Cancel. Selecting Claude plus Codex changes the next ordinary turn." width="768" height="480" loading="lazy">
+![The Android preset command opens a question with the current preset and Cancel. Selecting Claude plus Codex changes the next ordinary turn.](docs/media/android.gif)
 
-[Open the GIF version](docs/media/android.gif).
+[Open the smaller WebP version](docs/media/android.webp).
 
 </details>
 
@@ -186,9 +186,9 @@ Restoring the archive preserves the installed extension and your saved&nbsp;pres
 <details>
 <summary>Watch hook confirmation, restart, and verification</summary>
 
-<img src="docs/media/hook.webp" alt="The external installer waits for YES, stages the hook, saves a backup, restarts T3EX, and returns to verified preset enforcement." width="768" height="480" loading="lazy">
+![The external installer waits for YES, stages the hook, saves a backup, restarts T3EX, and returns to verified preset enforcement.](docs/media/hook.gif)
 
-[Open the GIF version](docs/media/hook.gif).
+[Open the smaller WebP version](docs/media/hook.webp).
 
 </details>
 

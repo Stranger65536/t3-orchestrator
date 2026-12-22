@@ -1,6 +1,6 @@
 # Feature tour media
 
-The README is the complete tour. Each section pairs a static preview or a text summary with an expandable demo. Animated WebP plays inside the disclosure, with a GIF version available from the same section.
+The README is the complete tour. Each section pairs a static preview or a text summary with an expandable demo. GitHub's GIF player is embedded in the disclosure. A smaller animated WebP is available in the same section.
 
 All six demos are UI reenactments with example data. They follow the controls and wording of the Orchestrator interface. The Android and installer sequences illustrate their host workflows.
 
