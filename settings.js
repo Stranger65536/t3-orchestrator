@@ -8,7 +8,7 @@ const laneLabels = {
   docs: "Documentation",
   visual: "Visual review",
 };
-const effortOptionIds = new Set(["effort", "reasoningEffort", "variant"]);
+const effortOptionIds = new Set(["effort", "reasoningEffort", "thinking", "variant"]);
 
 const optionLabels = {
   effort: "Effort",
@@ -19,7 +19,7 @@ const optionLabels = {
   fast: "Fast mode",
   speed: "Speed",
 };
-const effortOrder = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "ultrathink", "persistent"];
+const effortOrder = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "ultrathink", "persistent"];
 
 function choiceLabel(value) {
   if (value === "priority") return "Fast";
@@ -34,6 +34,7 @@ function isEffort(option) {
   return (
     option.id === "effort" ||
     option.id === "reasoningEffort" ||
+    option.id === "thinking" ||
     (option.id === "variant" && option.choices.some((c) => effortOrder.includes(c.value) && c.value !== "none"))
   );
 }
@@ -95,7 +96,7 @@ function validatePreset(label, lanes, current, id, catalog) {
       const recoveryField = models.length ? "model" : "provider";
       const selected = Object.entries(target.options).filter(([key]) => effortOptionIds.has(key));
       if (
-        selected.length === 0 ||
+        (selected.length === 0 && modelOptions(model).some(({ id }) => effortOptionIds.has(id))) ||
         selected.some(([, value]) => !value || value === "auto" || value === "t3:default")
       ) {
         throw invalid("needs an explicit effort or variant.", index,
@@ -160,7 +161,7 @@ function providerLabel(provider) {
 }
 
 function supportedModels(provider) {
-  return (provider?.models ?? []).filter((model) => modelOptions(model).some(({ id }) => effortOptionIds.has(id)));
+  return (provider?.models ?? []).filter((model) => model.supportsTextGeneration !== false);
 }
 
 function modelLabel(model) {

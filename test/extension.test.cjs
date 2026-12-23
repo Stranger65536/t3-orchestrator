@@ -34,10 +34,12 @@ const output = [
   "switchModel",
   "modelOptions",
   "isEffort",
+  "usePresetCatalog",
 ];
 const registrations = [];
 const settings = [];
 let storedPresets;
+const discoveredProviders = new Map();
 const {
   eligible,
   rejectionDelay,
@@ -64,6 +66,7 @@ const {
   switchModel,
   modelOptions,
   isEffort,
+  usePresetCatalog,
 } = compileFunction(`${program}\nreturn { ${output.join(", ")} };`, ["host"])({
   register: (slot, component) => registrations.push({ slot, component }),
   settings: (component) => settings.push(component),
@@ -75,6 +78,10 @@ const {
   },
   h: (tag, props, ...children) => ({ tag, props, children }),
   storage: { use: (key, fallback) => (key === "presets" && storedPresets ? storedPresets : fallback) },
+  t3: {
+    atoms: { environments: { providersByEnvironmentAtom: "providers", presentationsAtom: "presentations" } },
+    useAtom: (atom) => atom === "providers" ? discoveredProviders : new Map(),
+  },
 });
 
 function capability(id, values) {
@@ -121,6 +128,37 @@ test("loads the packaged extension as the host does", () => {
   assert.equal(registrations[0].slot, "chat.overlay");
   assert.equal(settings.length, 1);
   assert.ok(read(manifest.entries.styles[0]).includes("t3-orchestrator-controls"));
+});
+
+test("discovers Pi models from the host, including models without thinking controls", () => {
+  const reasoning = {
+    slug: "example/reasoning",
+    capabilities: { optionDescriptors: [capability("thinking", ["off", "low", "medium", "high"])] },
+  };
+  const plain = { slug: "example/plain" };
+  discoveredProviders.set("local", [{
+    instanceId: "pi",
+    displayName: "Pi",
+    models: [reasoning, plain, { slug: "example/embedding", supportsTextGeneration: false }],
+  }, { instanceId: "disabled", enabled: false, models: [plain] }]);
+  try {
+    const { catalog } = usePresetCatalog();
+    assert.deepEqual(catalog.map(({ instanceId }) => instanceId), ["pi"]);
+    assert.deepEqual(catalog[0].models, [reasoning, plain]);
+    assert.equal(isEffort(modelOptions(reasoning)[0]), true);
+    const target = defaultTarget("pi", reasoning);
+    assert.deepEqual(target.options, { thinking: "medium" });
+    assert.equal(recordedEffort(selectionFor(target)), "Medium");
+    const withoutThinking = defaultTarget("pi", plain);
+    assert.deepEqual(withoutThinking.options, {});
+    const lanes = { build: [target, withoutThinking] };
+    const preset = validatePreset("Pi", lanes, {}, "pi-only", catalog);
+    assert.deepEqual(candidatesFor(preset, "builder", catalog), lanes.build);
+    assert.throws(() => validatePreset("Pi", { build: [{ ...target, options: {} }] }, {}, "pi-only", catalog),
+      /explicit effort/);
+  } finally {
+    discoveredProviders.clear();
+  }
 });
 
 test("every preset can prepare a turn in each mode using its exact catalog options", () => {
@@ -238,7 +276,7 @@ test("a saved preset can route a specialist directly and validates explicit effo
   const preset = validatePreset("Research", lanes, presets, "custom", catalog);
   const turn = prepareTurn("librarian", "custom", catalog, { custom: preset });
   assert.equal(turn.parent.model, "gpt-6-luna");
-  assert.throws(() => validatePreset("Codex only", lanes, presets, "custom", catalog), /already exists/);
+  assert.throws(() => validatePreset("Codex", lanes, presets, "custom", catalog), /already exists/);
   lanes.docs[0].options.reasoningEffort = "auto";
   assert.throws(() => validatePreset("Research", lanes, presets, "custom", catalog), /explicit effort/);
   assert.throws(() => prepareTurn("librarian", "custom", catalog, {}), /Choose a role and preset/);
@@ -581,7 +619,7 @@ test("send hook retains native selection in Default and resolves an explicit rou
   assert.equal(selection.model, "gpt-6.3-astra");
   assert.equal(next.message, undefined);
   assert.equal(statusNotes.at(-1), "gpt-6.2-sol · Effort: High");
-  assert.equal(applied.label, "Codex only");
+  assert.equal(applied.label, "Codex");
   assert.deepEqual(applied.roles.Build[0], {
     providerInstanceId: "codex",
     model: "gpt-6.2-sol",
@@ -589,18 +627,18 @@ test("send hook retains native selection in Default and resolves an explicit rou
   });
   applied = null; // Simulates a backend restart with no policy available.
   await route(selection);
-  assert.equal(applied.label, "Codex only");
+  assert.equal(applied.label, "Codex");
   saved = { role: "builder", preset: "deepseek-opencode-only" };
   await route({ instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash-1214", options: [] });
   assert.match(statusNotes.at(-1), /Effort: Max$/);
   saved = { role: "builder" };
   await route({ instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash-1214", options: [] });
   assert.equal(saved.preset, "deepseek-opencode-only");
-  assert.equal(applied.label, "DeepSeek 1214 via OpenCode");
+  assert.equal(applied.label, "DeepSeek");
   saved = { role: "builder", preset: "default" };
   await route({ instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash-1214", options: [] });
   assert.equal(saved.preset, "deepseek-opencode-only");
-  assert.equal(applied.label, "DeepSeek 1214 via OpenCode");
+  assert.equal(applied.label, "DeepSeek");
   saved = { role: "builder", preset: "default", presetExplicit: true };
   await route(selection);
   assert.equal(applied, null);

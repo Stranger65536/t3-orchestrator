@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.17.4
+
+- Discover enabled providers automatically from the active T3 environment, including Pi. Presets can use Pi’s native Thinking options and models without reasoning controls.
+- Rename the built-in presets to **Claude**, **Codex**, **DeepSeek**, and **Claude ➔ Codex**. Existing selections and edited routes carry over.
+- Add seven inline 60 fps recordings of the extension UI, including preset creation and editing, model and effort selection, and adding, reordering, and removing fallbacks.
+
+
 ## v0.17.3
 
 - Continue quota-limited runs on the next eligible preset target and record the context handoff result. Update the backend hook after installing this release.

@@ -447,7 +447,7 @@ function routeNotice(selection, fallback) {
 function recordedEffort(selection) {
   const options = selection?.options ?? [];
   const value =
-    options.find((o) => o.id === "reasoningEffort" || o.id === "effort")?.value ??
+    options.find((o) => o.id === "reasoningEffort" || o.id === "effort" || o.id === "thinking")?.value ??
     options.find((o) => o.id === "variant" && effortOrder.includes(o.value))?.value;
   return typeof value === "string" && !["auto", "default", "t3:default"].includes(value) ? choiceLabel(value) : null;
 }

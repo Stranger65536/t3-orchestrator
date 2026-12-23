@@ -1,18 +1,15 @@
 # Feature tour media
 
-The README is the complete tour. Each section pairs a static preview or a text summary with an expandable demo. GitHub's GIF player is embedded in the disclosure. A smaller animated WebP is available in the same section.
+The [README](../../README.md#feature-tour) embeds the looping animated WebP recordings directly.
 
-All six demos are UI reenactments with example data. They follow the controls and wording of the Orchestrator interface. The Android and installer sequences illustrate their host workflows.
+The clips sample native Chromium captures at 60 frames per second and use high-quality animated WebP. Identical frames combine into longer holds. The clips use the standard Windows cursor and the extension’s React components and styling. An isolated T3EX fixture supplies the example model catalog, provider availability, and installer progress. The Android section in the README is a written walkthrough.
 
 | Demo | Interaction shown |
-|---|---|
-| Composer | Choose Build, select Claude + Codex, and see the resolved model and effort |
-| Preset editor | Search for an exact model and move a fallback while retaining its options |
-| Fallback | Show a confirmed usage limit, a pending context handoff, completion, and a later return to the primary |
-| Delegation | Enable effort display and inspect a completed Librarian task |
-| Android | Send the preset command, choose an option, and see the next turn’s routing notice |
-| Hook | Review the installer, show archive progress, and confirm enforcement after restart |
-
-The clips use 40 ms motion samples and hold settled states long enough to read the result. WebP and GIF come from the same frames. The inline GIFs repeat while visible so readers can see the full sequence after opening a disclosure. The WebP versions play once. The static PNGs carry the main result for readers who keep the demos closed.
-
-The independent transparent logo was generated with ImageGen.
+| --- | --- |
+| [Composer](composer.webp) | Choose Build, select Claude ➔ Codex, and see the resolved model and effort |
+| [Manage presets](preset-crud.webp) | Create a release review preset, assign Fable 5.2 to review, and remove the temporary preset |
+| [Model and effort](preset-editor.webp) | Assign Fable 5.2 to planning and Opus 5.5 at Max effort in Fast mode to implementation |
+| [Configure fallbacks](fallback-editor.webp) | Add Sol as a Codex fallback for implementation, set High effort and Fast mode, move it above Luna, and remove Luna |
+| [Fallback and recovery](fallback.webp) | Show a fallback and return to the original model after a simulated usage limit expires |
+| [Effort display](delegation.webp) | Set effort visibility independently for sessions and subagents |
+| [Hook settings](hook.webp) | Preview simulated installation progress and the restore action |

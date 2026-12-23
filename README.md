@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="docs/media/logo.png" alt="" width="88" height="88">
-</p>
-
 <h1 align="center">T3 Orchestrator</h1>
 
 <p align="center">Choose how a T3 thread and its delegated tasks use models.</p>
@@ -13,8 +9,6 @@
 </p>
 
 T3 Orchestrator adds **Role** and **Preset** beside Attach in T3 Code Extensions. Pick what the thread should do, then choose a preset to set its provider, model, effort, and fallback order.
-
-![T3EX composer in a reenactment, with Build and Claude + Codex selected and Sonnet 5.6 at Medium effort](docs/media/composer.png)
 
 ## Install
 
@@ -28,7 +22,7 @@ Already have **T3 Code Extensions (T3EX)** targeting T3 Code 0.1.17? Start here.
 3. Open **T3 Orchestrator → Settings** and choose **Install hook and restart** to enforce presets for delegated tasks.
 4. Review the backup and restart in the external installer, then type `YES`. Reopen your thread when T3EX returns.
 
-For a manual install, download `t3-orchestrator-0.17.3.zip` from [Releases](https://github.com/Stranger65536/t3-orchestrator/releases). Use **Browse → Upload ZIP**, then follow the same hook setup.
+For a manual install, download `t3-orchestrator-0.17.4.zip` from [Releases](https://github.com/Stranger65536/t3-orchestrator/releases). Use **Browse → Upload ZIP**, then follow the same hook setup.
 
 ### Install T3 Code Extensions
 
@@ -54,9 +48,9 @@ See the [T3EX English installation guide](https://github.com/ZiHao256/t3code-ext
 
 ## Feature tour
 
-[Composer](#choose-a-role-and-preset) · [Preset editor](#edit-a-model-preset) · [Fallback](#fall-back-and-recover) · [Subagents](#inspect-delegated-routes) · [Android](#switch-from-android) · [Hook](#manage-the-hook)
+[Composer](#choose-a-role-and-preset) · [Manage presets](#add-edit-or-remove-a-preset) · [Model and effort](#choose-a-model-and-effort) · [Configure fallbacks](#configure-fallbacks) · [Recovery](#fall-back-and-recover) · [Subagents](#inspect-delegated-routes) · [Android](#switch-from-android) · [Hook](#manage-the-hook)
 
-Each demo opens here. The stills and instructions show the outcome without motion. The demos are UI reenactments using example data.
+The desktop demos show the extension’s own controls running with example data. The fallback and installer clips use simulated states.
 
 ### Choose a role and preset
 
@@ -64,52 +58,49 @@ Pair **Build**, **Plan**, **Quick**, **Orchestrator**, or a specialist role with
 
 | Built-in preset | Routes through |
 | --- | --- |
-| Claude only | Claude |
-| Codex only | Codex |
-| Claude + Codex | Both providers, in the configured order |
-| DeepSeek 1214 via OpenCode | OpenCode |
+| Claude | Claude |
+| Codex | Codex |
+| Claude ➔ Codex | Both providers, in the configured order |
+| DeepSeek | OpenCode |
 
 **Default** uses the model selected in T3. Changing the model manually returns the thread to Default and shows how to restore the previous preset.
 
-<details>
-<summary>Browse all 19 roles</summary>
+![Choose Build, select Claude ➔ Codex, and see Sonnet 5.6 resolve at Medium effort.](docs/media/composer.webp)
+
+**Available roles**
 
 - **Thread roles** — Orchestrator, Plan, Build, Quick
 - **Planning and research** — Plan Consultant, Plan Reviewer, Oracle, Explorer, Librarian, Profiler, Plan Writer
 - **Implementation and review** — Test Engineer, Code Reviewer, Security Reviewer, Build Helper, npm Helper, CI Helper, Multimodal Reviewer
 - **Coaching** — Comprehension Coach
 
-</details>
+### Add, edit, or remove a preset
 
-<details>
-<summary>Watch role and preset selection</summary>
-
-![The role menu selects Build, then the preset menu selects Claude plus Codex and the composer shows Sonnet 5.6 at Medium effort.](docs/media/composer.gif)
-
-[Open the smaller WebP version](docs/media/composer.webp).
-
-</details>
-
-### Edit a model preset
-
-In **Orchestrator Settings**, choose **Add preset** or edit an existing preset.
-
-Pick a provider, search its models, and set **Effort** and **Variants**. Use **Order** to change the fallback&nbsp;sequence.
+In **Orchestrator Settings**, choose **Add preset**. Use the pencil and trash icons in the preset header to edit or remove it.
 
 **Save preset** updates threads using it. **Cancel** discards the draft. Removing a preset resets those threads to Default.
 
-In a picker, use the arrow keys to move, Enter to select, and Escape to&nbsp;close.
+Create a temporary **Claude release review** preset, assign Fable to code review, and remove the preset when the release is done.
 
-![Reenacted preset editor showing provider, model, effort, variant, and ordered targets](docs/media/preset-editor.png)
+![Create and save Claude release review, edit its Review lane to use Claude Fable 5.2, then remove the preset.](docs/media/preset-crud.webp)
 
-<details>
-<summary>Watch model search and fallback ordering</summary>
+### Choose a model and effort
 
-![A model search finds Astra and a fallback target moves up while retaining its effort and variant.](docs/media/preset-editor.gif)
+While editing a preset, choose a provider, then search its models. The selected model determines the available **Effort** and **Variants**. Drag the effort bar or select a level.
 
-[Open the smaller WebP version](docs/media/preset-editor.webp).
+The picker discovers enabled providers from the selected T3 environment, including Pi. Models without a reasoning control can still be used in presets.
 
-</details>
+In a picker, use the arrow keys to move, Enter to select, and Escape to close.
+
+Give the hardest planning work to **Claude Fable 5.2**. For implementation, choose **Claude Opus 5.5**, drag the effort bar to **Max**, and select **Fast**. The available options come from the connected provider’s model catalog.
+
+![Edit the Claude preset to use Fable 5.2 for planning and reasoning, then select Opus 5.5 with Max effort and Fast mode for implementation.](docs/media/preset-editor.webp)
+
+### Configure fallbacks
+
+In **Claude ➔ Codex**, keep Sonnet as the primary implementation model and replace the old Luna backup with Sol. Use **+** to add a fallback, set Sol to **High** effort and **Fast** mode, move it above Luna, then remove Luna and save.
+
+![Add GPT-6.2-Sol as a Codex fallback for implementation, set High effort and Fast mode, move it above GPT-6-Luna, and remove the Luna fallback.](docs/media/fallback-editor.webp)
 
 ### Fall back and recover
 
@@ -121,16 +112,7 @@ After a confirmed usage-limit failure, the hook can resume on an eligible target
 
 Pending questions, queued or active runs, and snoozed threads prevent automatic continuation. When a higher-priority target recovers, a later turn can use it.
 
-![Reenactment of a Claude usage-limit failure followed by a Codex fallback and a completed context handoff](docs/media/fallback.png)
-
-<details>
-<summary>Watch the quota handoff and recovery sequence</summary>
-
-![Sonnet hits a usage limit. Sol continues after a completed context handoff, and Claude can serve a later turn.](docs/media/fallback.gif)
-
-[Open the smaller WebP version](docs/media/fallback.webp).
-
-</details>
+![A simulated usage limit switches the composer to Codex Fallback. When the limit expires, the original model returns.](docs/media/fallback.webp)
 
 ### Inspect delegated routes
 
@@ -138,16 +120,7 @@ Start the title of a T3 delegated task with the exact role in brackets, such as 
 
 The Subagents panel shows the role and model. Enable effort display separately for sessions and subagents. The label appears when T3 or the provider recorded effort.
 
-![Reenacted Subagents panel showing a Librarian task, its model, and its recorded effort](docs/media/delegation.png)
-
-<details>
-<summary>Watch subagent route inspection</summary>
-
-![Enabling subagent effort adds Medium beside the Librarian's model, and the completed task opens its details.](docs/media/delegation.gif)
-
-[Open the smaller WebP version](docs/media/delegation.webp).
-
-</details>
+![Toggle effort display separately for session details and subagent details in Orchestrator Settings.](docs/media/delegation.webp)
 
 ### Switch from Android
 
@@ -162,17 +135,6 @@ The question shows the current setup and offers **Cancel**. Changes apply to the
 
 Routing notices show the selection at the start and upon successful&nbsp;completion.
 
-![Android reenactment showing the current Codex only preset, Claude plus Codex, and Cancel](docs/media/android.png)
-
-<details>
-<summary>Watch the Android preset question</summary>
-
-![The Android preset command opens a question with the current preset and Cancel. Selecting Claude plus Codex changes the next ordinary turn.](docs/media/android.gif)
-
-[Open the smaller WebP version](docs/media/android.webp).
-
-</details>
-
 ### Manage the hook
 
 The installer verifies the backend archive and stages the change. It saves a backup and restarts T3EX.
@@ -181,16 +143,7 @@ Use **Sync preset** if Settings reports a mismatch. **Restore stock archive** re
 
 Restoring the archive preserves the installed extension and your saved&nbsp;presets.
 
-![Reenacted hook settings with verified enforcement and the Restore stock archive action](docs/media/hook.png)
-
-<details>
-<summary>Watch hook confirmation, restart, and verification</summary>
-
-![The external installer waits for YES, stages the hook, saves a backup, restarts T3EX, and returns to verified preset enforcement.](docs/media/hook.gif)
-
-[Open the smaller WebP version](docs/media/hook.webp).
-
-</details>
+![The hook settings show simulated install progress and then offer Restore stock archive.](docs/media/hook.webp)
 
 ## Troubleshooting
 

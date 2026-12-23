@@ -59,7 +59,7 @@ test("mode and preset share desktop routes, skip exhausted primaries and preserv
   assert.match(preset.question,/Plan · Default/);
   const limited=structuredClone(providers);
   limited[1].usageLimits={windows:[{usedPercent:100}]};
-  const picked=await reply(preset,[preset.options.find(o=>o.label==="Claude + Codex").value],limited);
+  const picked=await reply(preset,[preset.options.find(o=>o.label==="Claude ➔ Codex").value],limited);
   assert.equal(picked.modelSelection.model,"gpt-6.3-astra");
   assert.deepEqual(picked.modelSelection.options,[{id:"reasoningEffort",value:"high"}]);
   assert.equal((await bridge.handle({text:"normal"},thread,providers)).modelSelection.model,"claude-opus-5-6");
@@ -96,7 +96,7 @@ test("a quota failure selects the next configured target without relying on stal
   const failed = {instanceId:"claudeAgent",model:"claude-opus-5-6",options:[{id:"effort",value:"high"}]};
   const quota = {class:"usage_limit"};
   assert.equal(await bridge.recover(thread,failed,quota,providers),null);
-  await reply(await ask("preset"),"Claude + Codex");
+  await reply(await ask("preset"),"Claude ➔ Codex");
   const next = await bridge.recover(thread,failed,quota,providers);
   assert.equal(next.instanceId,"codex");
   assert.equal(next.model,"gpt-6.3-astra");
@@ -179,9 +179,16 @@ test("upgrade replaces only untouched legacy Claude presets and recognizes their
   saved["claude-only"].lanes.review[0] = {
     ...saved["claude-only"].lanes.review[0], options: {effort:"max"}
   };
+  saved["codex-only"] = { ...presets["codex-only"], label: "Codex only" };
+  saved.custom = { ...presets["codex-only"], label: "Codex only" };
   const upgraded = upgradePresetCatalog(saved);
   assert.equal(upgradePresetCatalog(saved),upgraded);
-  assert.equal(upgraded["claude-only"],saved["claude-only"]);
+  assert.equal(upgraded["claude-only"].label,"Claude");
+  assert.equal(upgraded["claude-only"].lanes,saved["claude-only"].lanes);
+  assert.equal(upgraded["codex-only"].label,"Codex");
+  assert.equal(upgraded.custom,saved.custom);
+  assert.equal(upgraded["deepseek-opencode-only"],undefined);
+  assert.ok(presetMatchesPolicy("codex-only",upgraded,delegationPolicy("codex-only",saved)));
   assert.equal(upgraded["mixed-claude-codex"].lanes.router[0].model,"claude-sonnet-5-6");
   assert.equal(upgraded["mixed-claude-codex"].lanes.reasoning[0].model,"claude-opus-5-6");
   assert.deepEqual(upgraded["mixed-claude-codex"].lanes.lookup,presets["mixed-claude-codex"].lanes.lookup);

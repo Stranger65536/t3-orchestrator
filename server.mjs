@@ -715,7 +715,7 @@ const deepMax = deepseek("max");
 // Each role selects one lane. Each preset gives that lane an ordered chain of exact targets.
 const presets = {
   "claude-only": {
-    label: "Claude only",
+    label: "Claude",
     lanes: {
       router: [sonnet],
       quick: [sonnet],
@@ -728,7 +728,7 @@ const presets = {
     },
   },
   "codex-only": {
-    label: "Codex only",
+    label: "Codex",
     lanes: {
       router: [solQuick],
       quick: [solQuick],
@@ -741,7 +741,7 @@ const presets = {
     },
   },
   "deepseek-opencode-only": {
-    label: "DeepSeek 1214 via OpenCode",
+    label: "DeepSeek",
     lanes: {
       router: [deepHigh],
       quick: [deepHigh],
@@ -754,7 +754,7 @@ const presets = {
     },
   },
   "mixed-claude-codex": {
-    label: "Claude + Codex",
+    label: "Claude ➔ Codex",
     lanes: {
       router: [sonnet, solQuick],
       quick: [sonnet, solQuick],
@@ -768,11 +768,19 @@ const presets = {
   },
 };
 
+const formerPresetLabels = {
+  "claude-only": "Claude only",
+  "codex-only": "Codex only",
+  "deepseek-opencode-only": "DeepSeek 1214 via OpenCode",
+  "mixed-claude-codex": "Claude + Codex",
+};
+
 // Upgrade stock 5.5 presets while preserving deleted presets and edited routes.
 const legacyClaudePresets = Object.fromEntries(
   ["claude-only", "mixed-claude-codex"].map(id => [
     id,
-    JSON.parse(JSON.stringify(presets[id]).replace(/claude-(opus|sonnet)-5-6/g, "claude-$1-5-5")),
+    JSON.parse(JSON.stringify({ ...presets[id], label: formerPresetLabels[id] })
+      .replace(/claude-(opus|sonnet)-5-6/g, "claude-$1-5-5")),
   ])
 );
 const upgradedCatalogs = new WeakMap();
@@ -784,13 +792,20 @@ function upgradePresetCatalog(configs) {
     if (JSON.stringify(configs[id]) === JSON.stringify(legacy))
       result = { ...result, [id]: presets[id] };
   }
+  for (const [id, label] of Object.entries(formerPresetLabels)) {
+    if (result[id]?.label === label)
+      result = { ...result, [id]: { ...result[id], label: presets[id].label } };
+  }
   upgradedCatalogs.set(configs, result);
   return result;
 }
 
 function presetMatchesPolicy(id, configs, policy) {
   const recorded = JSON.stringify(policy);
-  if (JSON.stringify(delegationPolicy(id, configs)) === recorded) return true;
+  const current = delegationPolicy(id, configs);
+  if (JSON.stringify(current) === recorded) return true;
+  if (Object.hasOwn(formerPresetLabels, id) && current?.label === presets[id].label &&
+      JSON.stringify({ ...current, label: formerPresetLabels[id] }) === recorded) return true;
   return Object.hasOwn(legacyClaudePresets, id) && JSON.stringify(configs[id]) === JSON.stringify(presets[id]) &&
     JSON.stringify(delegationPolicy(id, legacyClaudePresets)) === recorded;
 }
@@ -909,7 +924,8 @@ function matchesTarget(target, catalog, child) {
   if (!provider || provider.enabled === false || (child && provider.canRunChildTask === false)) return false;
   const model = provider.models?.find((item) => (item.id ?? item.slug) === target.model);
   return Boolean(
-    model && Object.entries(target.options).every(([id, value]) => optionValues(model, id).includes(value))
+    model && model.supportsTextGeneration !== false &&
+    Object.entries(target.options).every(([id, value]) => optionValues(model, id).includes(value))
   );
 }
 
