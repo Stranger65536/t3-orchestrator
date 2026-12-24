@@ -171,11 +171,11 @@ test("the mobile menu advertises the actual picker commands in provider and work
   }
 });
 
-test("upgrade replaces only untouched legacy Claude presets and recognizes their saved policies", () => {
-  const { presets, delegationPolicy, legacyClaudePresets, upgradePresetCatalog, presetMatchesPolicy } =
+test("upgrade replaces untouched legacy presets and recognizes their saved policies", () => {
+  const { presets, delegationPolicy, legacyPresets, upgradePresetCatalog, presetMatchesPolicy } =
     compileFunction(read("routing.js") +
-      "\nreturn {presets,delegationPolicy,legacyClaudePresets,upgradePresetCatalog,presetMatchesPolicy}")();
-  const saved = structuredClone(legacyClaudePresets);
+      "\nreturn {presets,delegationPolicy,legacyPresets,upgradePresetCatalog,presetMatchesPolicy}")();
+  const saved = structuredClone(legacyPresets);
   saved["claude-only"].lanes.review[0] = {
     ...saved["claude-only"].lanes.review[0], options: {effort:"max"}
   };
@@ -189,10 +189,23 @@ test("upgrade replaces only untouched legacy Claude presets and recognizes their
   assert.equal(upgraded.custom,saved.custom);
   assert.equal(upgraded["deepseek-opencode-only"],undefined);
   assert.ok(presetMatchesPolicy("codex-only",upgraded,delegationPolicy("codex-only",saved)));
+  for (const label of ["DeepSeek", "DeepSeek 1214 via OpenCode"]) {
+    const old = { "deepseek-opencode-only": { ...presets["deepseek-opencode-only"], label } };
+    const renamed = upgradePresetCatalog(old);
+    assert.equal(renamed["deepseek-opencode-only"].label, "DeepSeek (OpenCode)");
+    assert.equal(renamed["deepseek-opencode-only"].lanes, old["deepseek-opencode-only"].lanes);
+    assert.ok(presetMatchesPolicy("deepseek-opencode-only", renamed, delegationPolicy("deepseek-opencode-only", old)));
+  }
   assert.equal(upgraded["mixed-claude-codex"].lanes.router[0].model,"claude-sonnet-5-6");
   assert.equal(upgraded["mixed-claude-codex"].lanes.reasoning[0].model,"claude-opus-5-6");
   assert.deepEqual(upgraded["mixed-claude-codex"].lanes.lookup,presets["mixed-claude-codex"].lanes.lookup);
   assert.ok(presetMatchesPolicy("mixed-claude-codex",structuredClone(upgraded),
-    delegationPolicy("mixed-claude-codex",legacyClaudePresets)));
-  assert.equal(presetMatchesPolicy("claude-only",upgraded,delegationPolicy("claude-only",legacyClaudePresets)),false);
+    delegationPolicy("mixed-claude-codex",legacyPresets)));
+  assert.equal(presetMatchesPolicy("claude-only",upgraded,delegationPolicy("claude-only",legacyPresets)),false);
+  const id = "antigravity-only";
+  assert.equal(upgraded[id], presets[id]);
+  assert.ok(presetMatchesPolicy(id, upgraded, delegationPolicy(id, legacyPresets)));
+  const edited = structuredClone(legacyPresets[id]);
+  edited.lanes.build = edited.lanes.review;
+  assert.equal(upgradePresetCatalog({ [id]: edited })[id], edited);
 });

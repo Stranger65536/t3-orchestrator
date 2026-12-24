@@ -22,7 +22,7 @@ Already have **T3 Code Extensions (T3EX)** targeting T3 Code 0.1.17? Start here.
 3. Open **T3 Orchestrator → Settings** and choose **Install hook and restart** to enforce presets for delegated tasks.
 4. Review the backup and restart in the external installer, then type `YES`. Reopen your thread when T3EX returns.
 
-For a manual install, download `t3-orchestrator-0.17.5.zip` from [Releases](https://github.com/Stranger65536/t3-orchestrator/releases). Use **Browse → Upload ZIP**, then follow the same hook setup.
+For a manual install, download `t3-orchestrator-0.17.6.zip` from [Releases](https://github.com/Stranger65536/t3-orchestrator/releases). Use **Browse → Upload ZIP**, then follow the same hook setup.
 
 ### Install T3 Code Extensions
 
@@ -61,7 +61,7 @@ Pair **Build**, **Plan**, **Quick**, **Orchestrator**, or a specialist role with
 | Claude | Claude |
 | Codex | Codex |
 | Claude ➔ Codex | Both providers, in the configured order |
-| DeepSeek | OpenCode |
+| DeepSeek (OpenCode) | OpenCode |
 | DeepSeek (Pi) | Pi |
 | Antigravity | Antigravity |
 

@@ -12,12 +12,14 @@ The 19 roles are **Orchestrator, Plan, Build, Quick, Plan Consultant, Plan Revie
 |---|---|---|---|---|---|
 | Claude | Sonnet 5.6 Medium | Sonnet 5.6 Medium | Opus 5.6 High | Haiku 5.5 Low | Haiku 5.5 Medium |
 | Codex | Sol 6.2 Fast Medium | Sol 6.2 Fast High | Astra 6.3 High | Luna 6 Fast Low | Luna 6 Fast Medium |
-| DeepSeek | DeepSeek High | DeepSeek Max | DeepSeek Max | DeepSeek High | DeepSeek High |
+| DeepSeek (OpenCode) | DeepSeek High | DeepSeek Max | DeepSeek Max | DeepSeek High | DeepSeek High |
 | DeepSeek (Pi) | DeepSeek High (Pi) | DeepSeek Max (Pi) | DeepSeek Max (Pi) | DeepSeek High (Pi) | DeepSeek High (Pi) |
-| Antigravity | Gemini 3.8 Flash (High) | Gemini 4 Argon | Gemini 4 Carbon | Gemini 3.8 Flash (Low) | Gemini 3.8 Flash (Medium) |
+| Antigravity | Neon High → Carbon High | Helium High → Hydrogen High | Neon Extra → Carbon High for planning, Carbon High → Opus 5.5 Max for review | Helium Low → Hydrogen Low | Hydrogen Medium → Helium Medium |
 | Claude ➔ Codex | Sonnet 5.6 Medium → Sol Fast Medium | Sonnet Medium → Sol Fast High | Opus 5.6 High → Astra High | Luna Fast Low → Haiku Low | Luna Fast Medium → Haiku Medium |
 
 These are shipped defaults. On upgrade, unchanged built-in Claude presets adopt the 5.6 targets. Edited presets keep their saved model choices. A role group may have no configured target in a preset. In that case routing stops with an explanation.
+
+The Antigravity preset uses direct model variants with effort in the model ID. Quick uses Helium Medium → Hydrogen Medium, and visual review uses Neon High → Carbon High. Availability depends on the connected account’s catalog. Image-based reviews require a target that accepts the supplied inputs. Upgrading replaces the previous stock Antigravity routes and preserves edited routes. [Antigravity model guide](https://antigravity.google/docs/models/)
 
 ## Edit a preset
 

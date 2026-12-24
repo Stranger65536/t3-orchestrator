@@ -745,11 +745,16 @@ const deepHigh = deepseek("high");
 const deepMax = deepseek("max");
 const deepPiHigh = deepseekPi("high");
 const deepPiMax = deepseekPi("max");
-const geminiCarbon = antigravity("gemini-4-carbon");
-const geminiArgon = antigravity("gemini-4-argon");
-const geminiFlashHigh = antigravity("gemini-3.8-flash-high");
-const geminiFlashMedium = antigravity("gemini-3.8-flash-medium");
-const geminiFlashLow = antigravity("gemini-3.8-flash-low");
+const neonHigh = antigravity("gemini-4-neon-high");
+const neonExtra = antigravity("gemini-4-neon-xhigh");
+const carbonHigh = antigravity("gemini-4-carbon-high");
+const heliumHigh = antigravity("gemini-helium-high");
+const heliumMedium = antigravity("gemini-helium-medium");
+const heliumLow = antigravity("gemini-helium-low");
+const hydrogenHigh = antigravity("gemini-4-hydrogen-high");
+const hydrogenMedium = antigravity("gemini-4-hydrogen-medium");
+const hydrogenLow = antigravity("gemini-4-hydrogen-low");
+const antigravityOpusMax = antigravity("claude-opus-5-5-max");
 
 // Each role selects one lane. Each preset gives that lane an ordered chain of exact targets.
 const presets = {
@@ -780,7 +785,7 @@ const presets = {
     },
   },
   "deepseek-opencode-only": {
-    label: "DeepSeek",
+    label: "DeepSeek (OpenCode)",
     lanes: {
       router: [deepHigh],
       quick: [deepHigh],
@@ -808,14 +813,14 @@ const presets = {
   "antigravity-only": {
     label: "Antigravity",
     lanes: {
-      router: [geminiFlashHigh],
-      quick: [geminiFlashHigh],
-      build: [geminiArgon],
-      reasoning: [geminiCarbon],
-      review: [geminiCarbon],
-      lookup: [geminiFlashLow],
-      docs: [geminiFlashMedium],
-      visual: [geminiArgon],
+      router: [neonHigh, carbonHigh],
+      quick: [heliumMedium, hydrogenMedium],
+      build: [heliumHigh, hydrogenHigh],
+      reasoning: [neonExtra, carbonHigh],
+      review: [carbonHigh, antigravityOpusMax],
+      lookup: [heliumLow, hydrogenLow],
+      docs: [hydrogenMedium, heliumMedium],
+      visual: [neonHigh, carbonHigh],
     },
   },
   "mixed-claude-codex": {
@@ -834,31 +839,44 @@ const presets = {
 };
 
 const formerPresetLabels = {
-  "claude-only": "Claude only",
-  "codex-only": "Codex only",
-  "deepseek-opencode-only": "DeepSeek 1214 via OpenCode",
-  "mixed-claude-codex": "Claude + Codex",
+  "claude-only": ["Claude only"],
+  "codex-only": ["Codex only"],
+  "deepseek-opencode-only": ["DeepSeek", "DeepSeek 1214 via OpenCode"],
+  "mixed-claude-codex": ["Claude + Codex"],
 };
 
-// Upgrade stock 5.5 presets while preserving deleted presets and edited routes.
-const legacyClaudePresets = Object.fromEntries(
+// Upgrade stock presets while preserving deleted presets and edited routes.
+const legacyPresets = Object.fromEntries(
   ["claude-only", "mixed-claude-codex"].map(id => [
     id,
-    JSON.parse(JSON.stringify({ ...presets[id], label: formerPresetLabels[id] })
+    JSON.parse(JSON.stringify({ ...presets[id], label: formerPresetLabels[id][0] })
       .replace(/claude-(opus|sonnet)-5-6/g, "claude-$1-5-5")),
   ])
 );
+legacyPresets["antigravity-only"] = {
+  label: "Antigravity",
+  lanes: {
+    router: [antigravity("gemini-3.8-flash-high")],
+    quick: [antigravity("gemini-3.8-flash-high")],
+    build: [antigravity("gemini-4-argon")],
+    reasoning: [antigravity("gemini-4-carbon")],
+    review: [antigravity("gemini-4-carbon")],
+    lookup: [antigravity("gemini-3.8-flash-low")],
+    docs: [antigravity("gemini-3.8-flash-medium")],
+    visual: [antigravity("gemini-4-argon")],
+  },
+};
 const upgradedCatalogs = new WeakMap();
 
 function upgradePresetCatalog(configs) {
   if (upgradedCatalogs.has(configs)) return upgradedCatalogs.get(configs);
   let result = configs;
-  for (const [id, legacy] of Object.entries(legacyClaudePresets)) {
+  for (const [id, legacy] of Object.entries(legacyPresets)) {
     if (JSON.stringify(configs[id]) === JSON.stringify(legacy))
       result = { ...result, [id]: presets[id] };
   }
-  for (const [id, label] of Object.entries(formerPresetLabels)) {
-    if (result[id]?.label === label)
+  for (const [id, labels] of Object.entries(formerPresetLabels)) {
+    if (labels.includes(result[id]?.label))
       result = { ...result, [id]: { ...result[id], label: presets[id].label } };
   }
   upgradedCatalogs.set(configs, result);
@@ -870,9 +888,9 @@ function presetMatchesPolicy(id, configs, policy) {
   const current = delegationPolicy(id, configs);
   if (JSON.stringify(current) === recorded) return true;
   if (Object.hasOwn(formerPresetLabels, id) && current?.label === presets[id].label &&
-      JSON.stringify({ ...current, label: formerPresetLabels[id] }) === recorded) return true;
-  return Object.hasOwn(legacyClaudePresets, id) && JSON.stringify(configs[id]) === JSON.stringify(presets[id]) &&
-    JSON.stringify(delegationPolicy(id, legacyClaudePresets)) === recorded;
+      formerPresetLabels[id].some(label => JSON.stringify({ ...current, label }) === recorded)) return true;
+  return Object.hasOwn(legacyPresets, id) && JSON.stringify(configs[id]) === JSON.stringify(presets[id]) &&
+    JSON.stringify(delegationPolicy(id, legacyPresets)) === recorded;
 }
 
 const roles = {

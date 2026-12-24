@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.17.6
+
+- Update the full-catalog Antigravity preset with Neon for orchestration and planning, Carbon for independent review, Helium for coding and lookup, and Hydrogen for documentation. Every role group has an ordered fallback. Review falls back to Opus 5.5 Max where the Antigravity catalog offers it.
+- Upgrade unchanged Antigravity presets while preserving custom routes.
+- Rename **DeepSeek** to **DeepSeek (OpenCode)** and keep **DeepSeek (Pi)** separate. Existing selections carry over.
+
+Antigravity routes require the corresponding model variants in the connected T3 catalog. The preset was verified with catalog fixtures. Live Antigravity routing was not exercised.
+
+
 ## v0.17.5
 
 - Route reviews and other subagents through T3 delegation when a named preset is active in Pi or OpenCode. The preset selects the role’s provider, model, and effort. Default retains native delegation.

@@ -140,11 +140,16 @@ const catalog = [
     instanceId: "antigravity",
     enabled: true,
     models: [
-      "gemini-4-carbon",
-      "gemini-4-argon",
-      "gemini-3.8-flash-high",
-      "gemini-3.8-flash-medium",
-      "gemini-3.8-flash-low",
+      "gemini-4-neon-high",
+      "gemini-4-neon-xhigh",
+      "gemini-4-carbon-high",
+      "gemini-helium-high",
+      "gemini-helium-medium",
+      "gemini-helium-low",
+      "gemini-4-hydrogen-high",
+      "gemini-4-hydrogen-medium",
+      "gemini-4-hydrogen-low",
+      "claude-opus-5-5-max",
     ].map((id) => ({ id, capabilities: { optionDescriptors: [] } })),
   },
 ];
@@ -208,11 +213,29 @@ test("every preset can prepare a turn in each mode using its exact catalog optio
     model: "openrouter/deepseek/deepseek-v4.1-flash-1214",
     options: { thinking: "high" },
   });
-  assert.equal(prepareTurn("orchestrator", "antigravity-only", catalog).parent.model, "gemini-3.8-flash-high");
-  assert.equal(prepareTurn("builder", "antigravity-only", catalog).parent.model, "gemini-4-argon");
-  assert.equal(prepareTurn("planner", "antigravity-only", catalog).parent.model, "gemini-4-carbon");
-  assert.equal(prepareTurn("explorer", "antigravity-only", catalog).parent.model, "gemini-3.8-flash-low");
-  assert.equal(prepareTurn("librarian", "antigravity-only", catalog).parent.model, "gemini-3.8-flash-medium");
+});
+
+test("Antigravity roles use exact model variants and preserve the fallback order", () => {
+  const preset = presets["antigravity-only"];
+  const expected = {
+    router: ["gemini-4-neon-high", "gemini-4-carbon-high"],
+    quick: ["gemini-helium-medium", "gemini-4-hydrogen-medium"],
+    build: ["gemini-helium-high", "gemini-4-hydrogen-high"],
+    reasoning: ["gemini-4-neon-xhigh", "gemini-4-carbon-high"],
+    review: ["gemini-4-carbon-high", "claude-opus-5-5-max"],
+    lookup: ["gemini-helium-low", "gemini-4-hydrogen-low"],
+    docs: ["gemini-4-hydrogen-medium", "gemini-helium-medium"],
+    visual: ["gemini-4-neon-high", "gemini-4-carbon-high"],
+  };
+  for (const [role, [lane]] of Object.entries(roles)) {
+    const routes = candidatesFor(preset, role, catalog);
+    assert.deepEqual(routes.map(({ model }) => model), expected[lane]);
+    assert.ok(routes.every(target => target.instanceId === "antigravity" && !Object.keys(target.options).length));
+    const partial = catalog.map(provider => ({
+      ...provider, models: provider.models.filter(model => model.id !== routes[0].model),
+    }));
+    assert.deepEqual(candidatesFor(preset, role, partial), [routes[1]]);
+  }
 });
 
 test("implementation uses stronger models and Sonnet always uses medium", () => {
@@ -676,11 +699,11 @@ test("send hook retains native selection in Default and resolves an explicit rou
   saved = { role: "builder" };
   await route({ instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash-1214", options: [] });
   assert.equal(saved.preset, "deepseek-opencode-only");
-  assert.equal(applied.label, "DeepSeek");
+  assert.equal(applied.label, "DeepSeek (OpenCode)");
   saved = { role: "builder", preset: "default" };
   await route({ instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash-1214", options: [] });
   assert.equal(saved.preset, "deepseek-opencode-only");
-  assert.equal(applied.label, "DeepSeek");
+  assert.equal(applied.label, "DeepSeek (OpenCode)");
   saved = { role: "builder", preset: "default", presetExplicit: true };
   await route(selection);
   assert.equal(applied, null);
