@@ -22,7 +22,7 @@ Already have **T3 Code Extensions (T3EX)** targeting T3 Code 0.1.17? Start here.
 3. Open **T3 Orchestrator → Settings** and choose **Install hook and restart** to enforce presets for delegated tasks.
 4. Review the backup and restart in the external installer, then type `YES`. Reopen your thread when T3EX returns.
 
-For a manual install, download `t3-orchestrator-0.17.4.zip` from [Releases](https://github.com/Stranger65536/t3-orchestrator/releases). Use **Browse → Upload ZIP**, then follow the same hook setup.
+For a manual install, download `t3-orchestrator-0.17.5.zip` from [Releases](https://github.com/Stranger65536/t3-orchestrator/releases). Use **Browse → Upload ZIP**, then follow the same hook setup.
 
 ### Install T3 Code Extensions
 
@@ -62,6 +62,8 @@ Pair **Build**, **Plan**, **Quick**, **Orchestrator**, or a specialist role with
 | Codex | Codex |
 | Claude ➔ Codex | Both providers, in the configured order |
 | DeepSeek | OpenCode |
+| DeepSeek (Pi) | Pi |
+| Antigravity | Antigravity |
 
 **Default** uses the model selected in T3. Changing the model manually returns the thread to Default and shows how to restore the previous preset.
 
@@ -116,7 +118,7 @@ Pending questions, queued or active runs, and snoozed threads prevent automatic 
 
 ### Inspect delegated routes
 
-Start the title of a T3 delegated task with the exact role in brackets, such as `[Librarian] Check the SDK migration`. The hook applies that role’s route from the active preset. Provider-native subagents use their provider’s configuration.
+Start the title of a T3 delegated task with the exact role in brackets, such as `[Librarian] Check the SDK migration`. The hook applies that role’s route from the active preset. When a named preset is active, Pi, OpenCode, and Antigravity/ACP sessions are steered to `delegate_task`, and Pi/OpenCode native subagent tools are blocked so they cannot bypass the preset. Under **Default**, provider-native subagents use their provider’s configuration.
 
 The Subagents panel shows the role and model. Enable effort display separately for sessions and subagents. The label appears when T3 or the provider recorded effort.
 

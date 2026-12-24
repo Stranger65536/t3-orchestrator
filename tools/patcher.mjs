@@ -89,6 +89,16 @@ async function verifiedDigest(file, patch) {
     if (sha256(await readHookTarget(file, patch.runtime.key)) !== expected)
       throw new Error("The T3EX runtime does not match the expected hook version.");
   }
+  if (patch.extras?.length) {
+    const upgrade = patch.upgrades?.find(upgrade => upgrade.before === digest);
+    for (const extra of patch.extras) {
+      const expected = digest === patch.after
+        ? extra.after
+        : upgrade?.extrasBefore?.[extra.key] ?? extra.before;
+      if (sha256(await readHookTarget(file, extra.key)) !== expected)
+        throw new Error(`The T3EX module ${extra.key} does not match the expected hook version.`);
+    }
+  }
   return digest;
 }
 
@@ -96,10 +106,15 @@ export async function stageHookArchive({ archive, stage, patch }) {
   const originalHash = await archiveHash(archive);
   const asar = readAsar(archive);
   const digest = await verifiedDigest(archive, patch);
-  const keepRuntime = patch.upgrades?.some(upgrade => upgrade.before === digest && upgrade.keepRuntime);
+  const upgrade = patch.upgrades?.find(upgrade => upgrade.before === digest);
+  const keepRuntime = Boolean(upgrade?.keepRuntime);
   const replacements = new Map([[patch.key, patchEntry(asar.read(patch.key), patch)]]);
   if (patch.runtime && !keepRuntime)
     replacements.set(patch.runtime.key, patchEntry(asar.read(patch.runtime.key), patch.runtime));
+  for (const extra of patch.extras ?? []) {
+    if (upgrade?.extrasBefore?.[extra.key] === extra.after) continue;
+    replacements.set(extra.key, patchEntry(asar.read(extra.key), extra));
+  }
   function patchEntry(original, patch) {
     const digest = sha256(original);
     const edits = digest === patch.before ? patch.edits : patch.upgrades?.find(u => digest === u.before)?.edits;
@@ -153,10 +168,11 @@ export async function prepareExternalArchive(planFile) {
       // against the live archive before trusting the replacement.
       const installed = readAsar(job.archive);
       const saved = readAsar(job.restoreSource);
+      const patchedKeys = new Set([patch.key, patch.runtime?.key, ...(patch.extras ?? []).map(extra => extra.key)].filter(Boolean));
       if (
         installed.files.size !== saved.files.size ||
         [...installed.files.keys()].some(
-          (key) => !saved.files.has(key) || (key !== patch.key && key !== patch.runtime?.key && !installed.read(key).equals(saved.read(key)))
+          (key) => !saved.files.has(key) || (!patchedKeys.has(key) && !installed.read(key).equals(saved.read(key)))
         )
       ) {
         throw new Error("The historical backup differs outside the hook module.");

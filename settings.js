@@ -625,7 +625,7 @@ function fallbackLabel(target, catalog) {
   const name = /(?:^|[/.-])deepseek(?:[/.-]|$)/i.test(target.model)
     ? "DeepSeek"
     : (provider?.name ?? provider?.displayName) ||
-      { codex: "Codex", claudeAgent: "Claude", opencode: "OpenCode" }[target.instanceId] ||
+      { codex: "Codex", claudeAgent: "Claude", opencode: "OpenCode", pi: "Pi", antigravity: "Antigravity" }[target.instanceId] ||
       target.instanceId;
   return name + " Fallback";
 }
@@ -864,7 +864,7 @@ function DelegationSettings() {
     "div",
     { className: "t3o-effort-preferences t3o-delegation-settings" },
     h("h3", null, "Subagent preset enforcement"),
-    h("p", null, "Applies to T3 delegated tasks. Provider-native subagents use their provider’s configuration."),
+    h("p", null, "Named presets route Pi and OpenCode subagents through T3 delegation. Default uses native routing."),
     h(
       "div",
       { className: "t3o-setup-actions" },

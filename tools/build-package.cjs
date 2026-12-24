@@ -6,7 +6,8 @@ const { readAsar, sha256, checkModuleSyntax } = require("./t3ex/asar.cjs");
 const { upgradeResolver } = require("./resolver.cjs");
 const { runtimeEdits, quotaEdits } = require("./mobile-hook.cjs");
 const { mobileMenuEdits } = require("./mobile-menu.cjs");
-const { mobileHost, surfaceEdit } = require("./mobile-host.cjs");
+const { mobileHost, delegationHost, surfaceEdit } = require("./mobile-host.cjs");
+const { mcpPolicyEdits, piEdits, openCode2Edits, openCode1Edits, acpEdits } = require("./delegation-hook.cjs");
 const pin = require("./t3ex/inputs.json");
 const project = path.resolve(__dirname, "..");
 const read = file => fs.readFileSync(path.join(project, file), "utf8").replaceAll("\r\n", "\n");
@@ -18,19 +19,49 @@ function makePatch() {
   assert.equal(sha256(to), "80cd1f74ea7be24a7c6da01e2c37be00503f6f214bc474b9f72524983eb24ff3",
     "Resolver changed. Reverify the output against the stock archive.");
   const priorHost = mobileHost(pin.managedHost);
-  const host = priorHost + "\n/* T3 Orchestrator quota continuation */\n";
+  const v0174Host = priorHost + "\n/* T3 Orchestrator quota continuation */\n";
+  const host = delegationHost(v0174Host);
   const priorRuntime = "d50fb902f3f719a56a99b6f8970f05833197ee4bb33b6a030b12494cfc1f59ce";
   const menuEdits = mobileMenuEdits();
-  const upgrade = [{from:pin.managedHost,to:host},surfaceEdit(),...menuEdits];
+  const policyEdits = mcpPolicyEdits();
+  const upgrade = [{from:pin.managedHost,to:host},surfaceEdit(),...menuEdits,...policyEdits];
+  const extras = [
+    {
+      key:"apps/server/dist/mcpInjection-tIoH7Ume.mjs",
+      before:"93871fb1ce42b42eb7ffe9bbfc9a10ed01b7b1e27b89eff72e225cbccc42be15",
+      after:"32878d0f4c1c32576a05724d8f91de872775edb688c24edf0ac402cdffb12947",
+      edits:piEdits(),
+    },
+    {
+      key:"apps/server/dist/adapter-CbTLqDU_.mjs",
+      before:"f1435d14152ccf3619b939199269f6aa012bc33a8e0587e54e8e1fe655e7af19",
+      after:"352863227af26ee25dcee4f03d4ffa2ab8c3a1d09f2903ea4e8fa065a162d58c",
+      edits:openCode2Edits(),
+    },
+    {
+      key:"apps/server/dist/adapter-DQe2_z6Z.mjs",
+      before:"6213bdba187fad8cf77457a77c5d8ac5b086ca27c4d76f66dc7d1cc4ede324a0",
+      after:"8ce9a3dd5560683e4d33839adc751fb71b6b7e1ce61a1766fa97c3b27029d282",
+      edits:openCode1Edits(),
+    },
+    {
+      key:"apps/server/dist/adapter-BHqntHTL.mjs",
+      before:"3029a7696adf1fb3d6f5a8bb1ba8b45327d941c487358defb207f39c86986a4e",
+      after:"c99a28e575d20ca7acc72428d4acb184e53d1d7d912dbd0b0b025da5d45b5b3d",
+      edits:acpEdits(),
+    },
+  ];
   return {
     t3Version: pin.t3Version, key: pin.key, before: pin.before,
-    after: "279a5290b138f0647c6c20688a2df23735581dd74aa45f347d1746737c967d4b",
-    edits: [{from:pin.stockDelegate,to}, {from:pin.stockHost,to:host},surfaceEdit(),...menuEdits],
+    after: "b9a8040791b0fd377cf6925a1d9049b7d7f8457256a1ec47cddf7a431c4854fc",
+    edits: [{from:pin.stockDelegate,to}, {from:pin.stockHost,to:host},surfaceEdit(),...menuEdits,...policyEdits],
     upgrades: [
+      {before:"279a5290b138f0647c6c20688a2df23735581dd74aa45f347d1746737c967d4b",
+        edits:[{from:v0174Host,to:host},...policyEdits], keepRuntime:true},
       {before:"773d8ec5e793cb5fbaaf2efc78da826e26938b44404ed376eab0af893b45755a",
-        edits:[{from:priorHost,to:host}], runtimeBefore:priorRuntime},
+        edits:[{from:priorHost,to:host},...policyEdits], runtimeBefore:priorRuntime},
       {before:"5b9e03645b3ad6458c1f74e840548bcb8036bdff344b0e3772019ee44a3878f7",
-        edits:[...menuEdits,{from:priorHost,to:host}], runtimeBefore:priorRuntime},
+        edits:[...menuEdits,{from:priorHost,to:host},...policyEdits], runtimeBefore:priorRuntime},
       {before:pin.after, edits:upgrade},
       ...pin.prior.map(({before,delegate}) => ({before,edits:[{from:delegate,to},...upgrade]})),
     ],
@@ -41,6 +72,7 @@ function makePatch() {
       edits:[...runtimeEdits(), ...quotaEdits()],
       upgrades:[{before:priorRuntime, edits:quotaEdits()}],
     },
+    extras,
   };
 }
 
@@ -73,6 +105,13 @@ function verifyArchive(file, patch) {
     const prior = apply(expected, upgrade.edits.map(({from,to}) => ({from:to,to:from})));
     assert.equal(sha256(prior), upgrade.before);
     assert.equal(apply(prior, upgrade.edits), expected);
+  }
+  for (const extra of patch.extras ?? []) {
+    const raw = archive.read(extra.key);
+    assert.equal(sha256(raw), extra.before, `Unexpected stock hash for ${extra.key}`);
+    const patched = apply(raw.toString("utf8"), extra.edits);
+    assert.equal(sha256(patched), extra.after, `Unexpected patched hash for ${extra.key}`);
+    checkModuleSyntax(Buffer.from(patched), extra.key);
   }
 }
 

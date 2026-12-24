@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.17.5
+
+- Route reviews and other subagents through T3 delegation when a named preset is active in Pi or OpenCode. The preset selects the role’s provider, model, and effort. Default retains native delegation.
+- Reconsider the primary on fresh T3 usage updates. A fresh quota reading can clear a local cooldown before the reported reset, and the desktop rechecks within one minute when telemetry is missing.
+- Add built-in DeepSeek (Pi) and Antigravity presets.
+
+After updating the extension, install the updated backend hook from Orchestrator Settings and restart T3EX to activate native delegation enforcement.
+
+
 ## v0.17.4
 
 - Discover enabled providers automatically from the active T3 environment, including Pi. Presets can use Pi’s native Thinking options and models without reasoning controls.

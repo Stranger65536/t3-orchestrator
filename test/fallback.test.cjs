@@ -4,7 +4,7 @@ const { compileFunction } = require("node:vm");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const code = require("../plugin.json").entries.web.map(f => readFileSync(join(__dirname,"..",f),"utf8")).join("\n");
-const api = compileFunction(code + "\nreturn {validatePreset,blockKey,rowAvailable,rowKey,stockTurnHook,selectionFor}",["host"])({register(){},settings(){}});
+const api = compileFunction(code + "\nreturn {validatePreset,rememberRejection,rowAvailable,rowKey,stockTurnHook,selectionFor}",["host"])({register(){},settings(){}});
 const fast = {instanceId:"codex",model:"sol",options:{serviceTier:"priority",reasoningEffort:"high"}};
 const standard = {...fast,options:{reasoningEffort:"medium",serviceTier:"default"}};
 const provider = {instanceId:"codex",models:[{id:"sol",options:[
@@ -15,7 +15,8 @@ test("row identity survives native conversion while usage blocks apply across va
   assert.equal(api.rowKey(fast), api.rowKey(api.selectionFor(fast)));
   const previous = {...fast, options:[{id:"agent",value:"build"},{id:"responseMode",value:"concise"}]};
   assert.equal(api.rowKey(api.selectionFor(fast,previous)),api.rowKey(fast));
-  const blocks = new Map([[api.blockKey(fast,{class:"usage_limit"}),1000]]);
+  const blocks = new Map();
+  api.rememberRejection(blocks, fast, {class:"usage_limit", retryAfterMs:1000}, [provider], 0);
   assert.equal(api.rowAvailable(standard,new Set(),blocks,999),false);
   assert.equal(api.rowAvailable(standard,new Set(),blocks,1000),true);
   assert.equal(api.rowAvailable(standard,new Set([api.rowKey(fast)]),new Map()),true);

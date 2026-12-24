@@ -11,6 +11,9 @@ const program = manifest.entries.web.map(read).join("\n");
 const output = [
   "eligible",
   "rejectionDelay",
+  "rememberRejection",
+  "refreshRejections",
+  "rowAvailable",
   "selectionFor",
   "recordedEffort",
   "subagentEffort",
@@ -43,6 +46,9 @@ const discoveredProviders = new Map();
 const {
   eligible,
   rejectionDelay,
+  rememberRejection,
+  refreshRejections,
+  rowAvailable,
   selectionFor,
   recordedEffort,
   subagentEffort,
@@ -120,6 +126,27 @@ const catalog = [
       },
     ],
   },
+  {
+    instanceId: "pi",
+    enabled: true,
+    models: [
+      {
+        id: "openrouter/deepseek/deepseek-v4.1-flash-1214",
+        capabilities: { optionDescriptors: [capability("thinking", ["off", "low", "medium", "high", "max"])] },
+      },
+    ],
+  },
+  {
+    instanceId: "antigravity",
+    enabled: true,
+    models: [
+      "gemini-4-carbon",
+      "gemini-4-argon",
+      "gemini-3.8-flash-high",
+      "gemini-3.8-flash-medium",
+      "gemini-3.8-flash-low",
+    ].map((id) => ({ id, capabilities: { optionDescriptors: [] } })),
+  },
 ];
 
 test("loads the packaged extension as the host does", () => {
@@ -165,12 +192,27 @@ test("every preset can prepare a turn in each mode using its exact catalog optio
   for (const preset of Object.keys(presets)) {
     for (const mode of Object.keys(modes)) {
       const turn = prepareTurn(mode, preset, catalog);
-      assert.ok(Object.keys(turn.parent.options).length);
+      if (preset !== "antigravity-only") assert.ok(Object.keys(turn.parent.options).length);
       assert.ok(!Object.values(turn.parent.options).includes("auto"));
       assert.equal(turn.policy, undefined);
       assert.equal(turn.prompt, undefined);
     }
   }
+  assert.deepEqual(prepareTurn("builder", "deepseek-pi-only", catalog).parent, {
+    instanceId: "pi",
+    model: "openrouter/deepseek/deepseek-v4.1-flash-1214",
+    options: { thinking: "max" },
+  });
+  assert.deepEqual(prepareTurn("explorer", "deepseek-pi-only", catalog).parent, {
+    instanceId: "pi",
+    model: "openrouter/deepseek/deepseek-v4.1-flash-1214",
+    options: { thinking: "high" },
+  });
+  assert.equal(prepareTurn("orchestrator", "antigravity-only", catalog).parent.model, "gemini-3.8-flash-high");
+  assert.equal(prepareTurn("builder", "antigravity-only", catalog).parent.model, "gemini-4-argon");
+  assert.equal(prepareTurn("planner", "antigravity-only", catalog).parent.model, "gemini-4-carbon");
+  assert.equal(prepareTurn("explorer", "antigravity-only", catalog).parent.model, "gemini-3.8-flash-low");
+  assert.equal(prepareTurn("librarian", "antigravity-only", catalog).parent.model, "gemini-3.8-flash-medium");
 });
 
 test("implementation uses stronger models and Sonnet always uses medium", () => {
@@ -348,7 +390,7 @@ test("settings can add, edit, and remove a preset while retaining the built-in p
   const initial = renderSettings();
   const disclosures = initial.children.filter((child) => child?.props?.className === "t3o-preset-card")
     .map(card => card.children[0]);
-  assert.equal(disclosures.length, 4);
+  assert.equal(disclosures.length, 6);
   assert.ok(disclosures.every((item) => item.props.open === true));
   assert.equal(
     find(initial, (item) => item.tag === "select"),
@@ -666,6 +708,36 @@ test("model access and quota blocks exclude content refusals and unrelated error
   assert.equal(rejectionDelay({ status: 429, retryAfterMs: 300 }), 300);
   for (const code of ["safety_refusal", "content_policy_violation", "permission_denied", "unknown"])
     assert.equal(rejectionDelay({ code }), 0);
+});
+
+test("a fresh scoped usage snapshot clears a quota cooldown before its reported reset", () => {
+  const targets = structuredClone(catalog);
+  const codex = targets.find(p => p.instanceId === "codex");
+  const now = Date.now();
+  const resetAt = now + 3600000;
+  const sol = presets["codex-only"].lanes.build[0];
+  const astra = presets["codex-only"].lanes.review[0];
+  codex.usageLimits = { windows: [
+    { usedPercent: 100, modelIds: [sol.model], resetsAt: resetAt },
+    { usedPercent: 30, modelIds: [astra.model], resetsAt: resetAt },
+  ] };
+  const blocks = new Map();
+  const tried = new Set();
+  rememberRejection(blocks, sol, { class: "usage_limit", resetAt }, targets, now);
+  rememberRejection(blocks, astra, { code: "model_not_allowed" }, targets, now);
+  codex.usageLimits.windows[1].usedPercent = 10;
+  refreshRejections(blocks, targets, now + 1000);
+  assert.equal(rowAvailable(sol, tried, blocks, now + 1000), false);
+  codex.usageLimits.windows[0].usedPercent = 5;
+  refreshRejections(blocks, targets, now + 2000);
+  assert.equal(rowAvailable(sol, tried, blocks, now + 2000), true);
+  assert.equal(rowAvailable(astra, tried, blocks, now + 2000), false);
+  codex.usageLimits.windows = [];
+  rememberRejection(blocks, sol, { class: "usage_limit", resetAt }, targets, now);
+  refreshRejections(blocks, targets, now + 59999);
+  assert.equal(rowAvailable(sol, tried, blocks, now + 59999), false);
+  refreshRejections(blocks, targets, now + 60000);
+  assert.equal(rowAvailable(sol, tried, blocks, now + 60000), true);
 });
 
 test("an ordered chain can skip two rejected targets and recover its primary", () => {

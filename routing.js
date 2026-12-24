@@ -26,6 +26,22 @@ function deepseek(variant) {
   };
 }
 
+function deepseekPi(thinking) {
+  return {
+    instanceId: "pi",
+    model: "openrouter/deepseek/deepseek-v4.1-flash-1214",
+    options: { thinking },
+  };
+}
+
+function antigravity(model) {
+  return {
+    instanceId: "antigravity",
+    model,
+    options: {},
+  };
+}
+
 const opus = claude("opus", "5-6", "high");
 const sonnet = claude("sonnet", "5-6", "medium");
 const haiku = claude("haiku", "5-5", "low");
@@ -37,6 +53,13 @@ const luna = codex("gpt-6-luna", "low", true);
 const lunaDocs = codex("gpt-6-luna", "medium", true);
 const deepHigh = deepseek("high");
 const deepMax = deepseek("max");
+const deepPiHigh = deepseekPi("high");
+const deepPiMax = deepseekPi("max");
+const geminiCarbon = antigravity("gemini-4-carbon");
+const geminiArgon = antigravity("gemini-4-argon");
+const geminiFlashHigh = antigravity("gemini-3.8-flash-high");
+const geminiFlashMedium = antigravity("gemini-3.8-flash-medium");
+const geminiFlashLow = antigravity("gemini-3.8-flash-low");
 
 // Each role selects one lane. Each preset gives that lane an ordered chain of exact targets.
 const presets = {
@@ -77,6 +100,32 @@ const presets = {
       lookup: [deepHigh],
       docs: [deepHigh],
       visual: [],
+    },
+  },
+  "deepseek-pi-only": {
+    label: "DeepSeek (Pi)",
+    lanes: {
+      router: [deepPiHigh],
+      quick: [deepPiHigh],
+      build: [deepPiMax],
+      reasoning: [deepPiMax],
+      review: [deepPiMax],
+      lookup: [deepPiHigh],
+      docs: [deepPiHigh],
+      visual: [],
+    },
+  },
+  "antigravity-only": {
+    label: "Antigravity",
+    lanes: {
+      router: [geminiFlashHigh],
+      quick: [geminiFlashHigh],
+      build: [geminiArgon],
+      reasoning: [geminiCarbon],
+      review: [geminiCarbon],
+      lookup: [geminiFlashLow],
+      docs: [geminiFlashMedium],
+      visual: [geminiArgon],
     },
   },
   "mixed-claude-codex": {
@@ -296,10 +345,57 @@ function blockKey(target, failure) {
   return rowKey(target);
 }
 
+function quotaRejection(error) {
+  return error.class === "usage_limit" || error.status === 429 ||
+    /^(rate_limit_exceeded|quota_exceeded|usage_limit|insufficient_quota|subscription_sharing_usage_limit_exceeded)$/i
+      .test(error.code ?? "");
+}
+
+function quotaSnapshot(target, catalog) {
+  const provider = catalog.find(p => providerId(p) === target.instanceId);
+  const model = provider?.models?.find(m => modelId(m) === target.model);
+  const windows = [...(provider?.usageLimits?.windows ?? []), ...(model?.usageLimits?.windows ?? [])]
+    .filter(w => Number.isFinite(w.usedPercent) &&
+      (!w.modelIds?.length || w.modelIds.includes(target.model)) &&
+      (!w.providerIds?.length || w.providerIds.some(id =>
+        [target.instanceId, provider?.driver, model?.subProvider].includes(id))));
+  return {
+    provider, model,
+    signature: windows.length ? JSON.stringify(windows.map(w => JSON.stringify([w.usedPercent, w.resetsAt])).sort()) : null,
+  };
+}
+
+function rememberRejection(blocks, target, failure, catalog, now = Date.now()) {
+  const delay = rejectionDelay(failure, now);
+  if (!delay) return;
+  const quota = quotaRejection(failure);
+  const signature = quota ? quotaSnapshot(target, catalog).signature : null;
+  // The live catalog independently blocks full windows. Try again after a short
+  // cooldown when a rejection has no matching usage telemetry.
+  blocks.set(blockKey(target, failure), {
+    until: now + (quota ? Math.min(delay, 60000) : delay),
+    target: quota ? target : null,
+    signature,
+  });
+}
+
+function refreshRejections(blocks, catalog, now = Date.now()) {
+  for (const [key, block] of blocks) {
+    if (block.until <= now) {
+      blocks.delete(key);
+      continue;
+    }
+    if (!block.target) continue;
+    const { provider, model, signature } = quotaSnapshot(block.target, catalog);
+    if (signature !== null && signature !== block.signature &&
+        !quotaExhausted(block.target, provider, model, now)) blocks.delete(key);
+  }
+}
+
 function rowAvailable(target, tried, blocks, now = Date.now()) {
   const key = rowKey(target);
   return !tried.has(key) && ![key, modelKey(target), "provider:" + target.instanceId]
-    .some(k => blocks.get(k) > now);
+    .some(k => blocks.get(k)?.until > now);
 }
 
 // Shared with the generated T3EX resolver.
@@ -311,12 +407,7 @@ function resetTime(value) {
 function rejectionDelay(error, now = Date.now()) {
   const code = String(error.code ?? "").toLowerCase();
   if (/content|safety|moderation|budget|spend_cap/.test(code)) return 0;
-  const usage =
-    error.class === "usage_limit" ||
-    error.status === 429 ||
-    /^(rate_limit_exceeded|quota_exceeded|usage_limit|insufficient_quota|subscription_sharing_usage_limit_exceeded)$/.test(
-      code
-    );
+  const usage = quotaRejection(error);
   const access =
     /^(provider_unavailable|model_unavailable|model_not_found|model_not_allowed|model_access_denied|model_policy_denied|unsupported_model|model_not_enabled)$/.test(
       code

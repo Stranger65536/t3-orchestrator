@@ -13,6 +13,8 @@ The 19 roles are **Orchestrator, Plan, Build, Quick, Plan Consultant, Plan Revie
 | Claude | Sonnet 5.6 Medium | Sonnet 5.6 Medium | Opus 5.6 High | Haiku 5.5 Low | Haiku 5.5 Medium |
 | Codex | Sol 6.2 Fast Medium | Sol 6.2 Fast High | Astra 6.3 High | Luna 6 Fast Low | Luna 6 Fast Medium |
 | DeepSeek | DeepSeek High | DeepSeek Max | DeepSeek Max | DeepSeek High | DeepSeek High |
+| DeepSeek (Pi) | DeepSeek High (Pi) | DeepSeek Max (Pi) | DeepSeek Max (Pi) | DeepSeek High (Pi) | DeepSeek High (Pi) |
+| Antigravity | Gemini 3.8 Flash (High) | Gemini 4 Argon | Gemini 4 Carbon | Gemini 3.8 Flash (Low) | Gemini 3.8 Flash (Medium) |
 | Claude ➔ Codex | Sonnet 5.6 Medium → Sol Fast Medium | Sonnet Medium → Sol Fast High | Opus 5.6 High → Astra High | Luna Fast Low → Haiku Low | Luna Fast Medium → Haiku Medium |
 
 These are shipped defaults. On upgrade, unchanged built-in Claude presets adopt the 5.6 targets. Edited presets keep their saved model choices. A role group may have no configured target in a preset. In that case routing stops with an explanation.
@@ -33,13 +35,15 @@ The resolver checks the configured targets in order. Project provider availabili
 
 On desktop, automatic resubmission requires an explicit pre-acceptance quota, availability or access rejection with no run ID. When an accepted run ends with a confirmed usage-limit error, the backend hook can continue it with the next eligible model in the active named preset. The continuation uses T3's context handoff and skips targets already passed in the chain. A pending question, another queued or active run, or a snoozed thread prevents automatic continuation. When the preset has no eligible fallback, T3's normal recovery settings apply.
 
+On each desktop usage update from T3, Orchestrator rechecks the preset order. A fresh usage reading for the affected model can clear a quota cooldown before the reported reset. If no updated reading arrives, Orchestrator rechecks within one minute and continues respecting any usage window T3 still reports as full.
+
 Content and safety refusals do not trigger fallback. The desktop hook reconsiders a rejected target after its reset time, or after one minute for a usage limit and five minutes for model availability or access when no reset time is reported. Rejection timers are scoped to the mounted thread. Mobile resolves the next ordinary turn against the live provider catalog.
 
 A provider change can require confirmation on desktop and may replace the active provider session. Desktop continuations, idle compaction and unrelated slash commands keep T3's native behavior.
 
 ## Delegated tasks
 
-The compatible hook enforces named presets for **T3 delegated tasks**. Use the exact role label in square brackets at the start of the child title, for example `[Librarian] Check the pinned SDK API`. The dispatcher resolves the task from the selected preset and rejects missing or unconfigured routes. Provider-native children follow their provider's own configuration.
+The compatible hook enforces named presets for delegated tasks. Use the exact role label in square brackets at the start of the child title, for example `[Librarian] Check the pinned SDK API`. The dispatcher resolves the task from the selected preset and rejects missing or unconfigured routes. When a named preset is active, the hook switches Pi, OpenCode (v1 and v2), and Antigravity/ACP sessions to delegate-only orchestration instructions and blocks Pi's native `subagent` tool and OpenCode's native `subagent`/`task` tools so children cannot bypass the preset route. Under **Default**, provider-native children keep their provider's own configuration.
 
 The Subagents panel recognizes role prefixes. Settings has independent switches for showing effort next to model names in session and subagent details. Entries without recorded effort display their model only. Orchestrator leaves the user's prompt and assistant response text intact.
 

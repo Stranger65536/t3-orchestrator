@@ -29,7 +29,7 @@ test("clean checkout produces identical package bytes and all pinned upgrades", 
   const text = first.at(-1).toString();
   const patch = JSON.parse(text.match(/^const HOOK_PATCH = (.*);$/m)[1]);
   assert.deepEqual(patch,makePatch());
-  assert.equal(patch.upgrades.length,5);
+  assert.equal(patch.upgrades.length,6);
   const server = path.join(dir,"dist/package/server.mjs");
   const lib = await import(pathToFileURL(server));
   const handlers = {};

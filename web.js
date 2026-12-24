@@ -207,6 +207,7 @@ function ThreadControls({
   }
   function resolve(id, chosenRole, previous, tried = new Set()) {
     const configs = upgradePresetCatalog(host.storage.get(presetStorageKey, presets));
+    refreshRejections(blocks.current, catalog);
     const { parent: chosen, interaction } = prepareTurn(
       chosenRole,
       id,
@@ -253,13 +254,13 @@ function ThreadControls({
     if (thread.lastErrorClass || thread.lastErrorCode) {
       if (lastFailure.current !== failureId) {
         lastFailure.current = failureId;
-        const delay = rejectionDelay({
+        const failure = {
           code: thread.lastErrorCode,
           class: thread.lastErrorClass,
           resetAt: thread.usageLimitResetAt,
-        });
+        };
         const rejected = thread.recordedSelection ?? lastSent.current ?? thread.modelSelection;
-        if (delay && rejected) blocks.current.set(blockKey(rejected, { code: thread.lastErrorCode, class: thread.lastErrorClass }), Date.now() + delay);
+        if (rejected) rememberRejection(blocks.current, rejected, failure, catalog);
       }
     } else lastFailure.current = null;
     if (pending.current || busy) return;
@@ -271,7 +272,7 @@ function ThreadControls({
       setStatus(error.message);
     }
     if (preset === "default") return;
-    const resets = [...blocks.current.values()];
+    const resets = [...blocks.current.values()].map(block => block.until);
     for (const p of catalog)
       for (const obj of [p, ...(p.models ?? [])])
         for (const window of obj.usageLimits?.windows ?? [])
@@ -306,7 +307,7 @@ function ThreadControls({
           const id = current.preset;
           if (failure && id === "default") throw failure;
           if (failure && rejected) {
-            blocks.current.set(blockKey(rejected, failure), Date.now() + rejectionDelay(failure));
+            rememberRejection(blocks.current, rejected, failure, catalog);
             wake((n) => n + 1);
           }
           const { route, note } = resolve(id, selectedRole(current, thread), selection, tried);

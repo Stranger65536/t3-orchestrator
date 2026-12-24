@@ -22,6 +22,8 @@ const symbols = {
   "claude-only": "M12 2v20M2 12h20M5 5l14 14M5 19 19 5M8 3l8 18M3 16l18-8",
   "codex-only": "M4 5h16v14H4zM7 9l3 3-3 3M13 15h4",
   "deepseek-opencode-only": "M2 10q7 7 14 0l6-5-2 8Q10 26 2 10zM7 9q3-6 7 0",
+  "deepseek-pi-only": "M4 6h16M8 6v12M16 6v9a3 3 0 0 0 3 3M2 11h4",
+  "antigravity-only": "M12 3 4 21h4l4-9 4 9h4L12 3zM7.5 14h9",
   "mixed-claude-codex": "M12 9C3-4-3 22 9 15L15 9C27 2 21 28 12 15",
   layers: "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
   server: "M3 4h18v6H3zM3 14h18v6H3zM6 7h1M6 17h1",
