@@ -1,4 +1,0 @@
-self-hosted-runner:
-  labels:
-    - t3-orchestrator-oracle
-    - t3-orchestrator-mac

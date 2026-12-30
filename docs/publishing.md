@@ -33,8 +33,8 @@ Only files listed by the manifest are installed through the Community button. Do
 
 ## Automatic releases
 
-A pull request merged into `main` starts verification on Windows, Oracle Linux, and macOS. After those jobs pass, the Oracle runner verifies the release against its local stock T3EX archive and publishes the ZIP and SHA-256 file with GitHub-generated notes. The job uses the next patch version unless the merged manifests specify a higher stable version. It pushes the version commit and matching annotated tag together.
+A pull request merged into `main` starts verification on GitHub-hosted Windows, Linux ARM64, and macOS Intel runners. The publisher in the private CI repository periodically checks for a successful verification run on the merge commit. Its Oracle runner verifies the release against a stock T3EX archive, pushes the version commit and annotated tag together, and publishes the ZIP and checksum with GitHub-generated notes.
 
-The Oracle runner reads the stock archive from `/opt/t3o-release-inputs/t3ex-0.1.18-server.asar`. Keep the archive at that path readable by the runner and replace it when the supported backend fingerprint changes. GitHub's **Run workflow** button on `main` builds and verifies a rehearsal without pushing a version commit, tag, or release.
+The Oracle runner reads the stock archive from `/opt/t3o-release-inputs/t3ex-0.1.18-server.asar`. Keep the archive at that path readable by the runner and replace it when the supported backend fingerprint changes. In the private CI repository, **Run workflow** rehearses packaging by default.
 
-After a merge, open the workflow run for the merge commit and check that the Oracle release job succeeded. Then open the latest GitHub release and check that its tag matches the version in the bundled manifest. The release page should list both the ZIP and its SHA-256 checksum.
+After a merge, check the hosted verification run and the private publisher run. Then open the latest GitHub release and check that its tag matches the version in the bundled manifest. The release page should list both the ZIP and its SHA-256 checksum.
