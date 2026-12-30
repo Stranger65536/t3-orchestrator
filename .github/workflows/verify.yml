@@ -1,5 +1,5 @@
 name: Extension verification
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -17,7 +17,7 @@ jobs:
       - run: node --test
       - run: node tools/build-package.cjs
   verify-self-hosted:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
@@ -38,3 +38,26 @@ jobs:
           node-version: 24
       - run: node --test
       - run: node tools/build-package.cjs
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [verify, verify-self-hosted]
+    runs-on: [self-hosted, Linux, ARM64, t3-orchestrator-oracle]
+    timeout-minutes: 15
+    concurrency:
+      group: t3-orchestrator-main-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci-release.py /opt/t3o-release-inputs/t3ex-0.1.18-server.asar

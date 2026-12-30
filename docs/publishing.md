@@ -30,3 +30,9 @@ npm run release -- "/absolute/path/to/verified-pre-hook.backup"
 6. Check README links and images on the published tag. Keep screenshots and demo source captures free of private thread content, local paths and provider account details.
 
 Only files listed by the manifest are installed through the Community button. Docs and demo media stay in the repository. Users installed from the root URL follow the latest release, while a tag URL pins the installation.
+
+## Automatic releases
+
+A pull request merged into `main` starts verification on Windows, Oracle Linux, and macOS. After those jobs pass, the Oracle runner verifies the release against its local stock T3EX archive and publishes the ZIP and SHA-256 file with GitHub-generated notes. The job uses the next patch version unless the merged manifests specify a higher stable version. It pushes the version commit and matching annotated tag together.
+
+The Oracle runner reads the stock archive from `/opt/t3o-release-inputs/t3ex-0.1.18-server.asar`. Keep the archive at that path readable by the runner and replace it when the supported backend fingerprint changes. GitHub's **Run workflow** button on `main` builds and verifies a rehearsal without pushing a version commit, tag, or release.
