@@ -83,7 +83,9 @@ test("patch manifest pins Pi, OpenCode v1/v2, and Antigravity/ACP delegation hoo
   );
   assert.equal(
     patch.upgrades[0].before,
-    "279a5290b138f0647c6c20688a2df23735581dd74aa45f347d1746737c967d4b"
+    "b9a8040791b0fd377cf6925a1d9049b7d7f8457256a1ec47cddf7a431c4854fc"
   );
   assert.equal(patch.upgrades[0].keepRuntime, true);
+  assert.deepEqual(patch.upgrades[0].extrasBefore,
+    Object.fromEntries(patch.extras.map(extra => [extra.key, extra.after])));
 });

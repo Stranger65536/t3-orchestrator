@@ -2,10 +2,21 @@ const { React, h } = host;
 let bridgePromise;
 const emptyProviders = [];
 
+async function importComposerBridge() {
+  for (const bundle of composerBundles) {
+    try {
+      const module = await import(bundle.composer);
+      const commands = await import(bundle.commands);
+      return composerBridge(module, commands, bundle);
+    } catch {
+      // Each host serves its own pair of composer and command chunks.
+    }
+  }
+  throw new Error("T3 Orchestrator supports the T3 Code 0.1.17 and 0.1.18 composer interfaces.");
+}
+
 function loadBridge() {
-  bridgePromise ??= Promise.all([import(composerModule), import(commandsModule)]).then(([module, commands]) =>
-    composerBridge(module, commands)
-  );
+  bridgePromise ??= importComposerBridge();
   return bridgePromise;
 }
 
@@ -22,10 +33,12 @@ function readyHook(status) {
   return !status.remote && status.version === 1 && status.compatible === true;
 }
 
-async function verifyPolicy(scope, policy) {
+async function verifyPolicy(scope, policy, selection) {
   const status = await host.server.call("delegation.status", scope);
   if ((policy && !readyHook(status)) || JSON.stringify(status.policy ?? null) !== JSON.stringify(policy))
     throw new Error("Could not verify preset enforcement. Open Orchestrator Settings.");
+  if (selection && (status.selection?.role !== selection.role || status.selection?.preset !== selection.preset))
+    throw new Error("Could not verify the selected role and preset. Reopen the thread and retry.");
 }
 
 // T3EX 0.1.17 exposes per-key subscriptions but no enumeration. Only discover
@@ -119,7 +132,7 @@ function reconcileThreadPreset(chat, thread) {
       if (selectionChanged || (backend.version === 1 && policyChanged && (policy || explicitDefault))) {
         await host.server.call("delegation.apply", { ...scope, policy,
           ...(shared ? {selection, expectedRevision: selection.revision} : {}) });
-        await verifyPolicy(scope, policy);
+        await verifyPolicy(scope, policy, selection);
       }
       return { ...current, preset: id };
     });
@@ -237,12 +250,15 @@ function ThreadControls({
         old = previous;
       if (!next) return; // Native release clears the draft but retains the effective selection.
       previous = next;
-      if (!own.current && (!old || modelKey(old) !== modelKey(next)) && !pending.current) {
+      const currentRole = selectedRole(host.storage.get(key, {}), thread);
+      // A native draft update must not clear a router's delegation policy.
+      if (currentRole !== "orchestrator" && !own.current &&
+          (!old || modelKey(old) !== modelKey(next)) && !pending.current) {
         setOverriddenPreset(preset);
         void save({ preset: "default" });
       }
     });
-  }, [preset, chat.threadKey]);
+  }, [preset, chat.threadKey, thread, bridge]);
 
   React.useLayoutEffect(() => {
     const failureId = JSON.stringify([
@@ -646,8 +662,8 @@ function ComposerControls(chat) {
       (result) => {
         if (alive) setBridge(result);
       },
-      () => {
-        if (alive) setError("T3 Orchestrator requires the T3 Code 0.1.17 composer interface.");
+      (error) => {
+        if (alive) setError(error.message);
       }
     );
     return () => {

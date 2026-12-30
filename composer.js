@@ -1,11 +1,22 @@
-// T3X exposes the composer anchor but no model-aware draft writer. These three
-// exports come from the T3 Code 0.1.17 bundle targeted by this release.
-const composerModule = "/assets/ownerWindow-C16ireSR.js";
+// T3X exposes the composer anchor. Draft and send APIs are private to each T3 bundle.
+const composerBundles = [
+  {
+    composer: "/assets/ownerWindow-yERPV0Qm.js",
+    commands: "/assets/PierreEntryIcon-DWjsIoyw.js",
+    exports: ["Zo", "wM", "cU", "Bx", "mG", "nK", "eG", "uG"],
+  },
+  {
+    composer: "/assets/ownerWindow-C16ireSR.js",
+    commands: "/assets/PierreEntryIcon-CBgEP0BP.js",
+    exports: ["as", "mO", "hR", "Lb", "sB", "JB", "Yz", "rB"],
+  },
+];
 
-function composerBridge(module, commands) {
-  const store = module.as;
-  const scopeKey = module.mO;
-  const createPortal = module.hR?.()?.createPortal;
+function composerBridge(module, commands, bundle) {
+  const [storeKey, scope, portal, command, fn, tryPromise, catchCause, failCause] = bundle.exports;
+  const store = module[storeKey];
+  const scopeKey = module[scope];
+  const createPortal = module[portal]?.()?.createPortal;
   const state = store?.getState?.();
   const required = ["getDraftIdByRef", "setModelSelection", "setInteractionMode"];
   if (
@@ -51,7 +62,12 @@ function composerBridge(module, commands) {
     threadRef,
     readDraft,
     sync,
-    subscribeTurn: stockTurnHook(commands.Lb.startTurn, module),
+    subscribeTurn: stockTurnHook(commands[command]?.startTurn, {
+      fn: module[fn],
+      tryPromise: module[tryPromise],
+      catchCause: module[catchCause],
+      failCause: module[failCause],
+    }),
     createPortal,
     subscribeDraft: (callback) => store.subscribe?.(callback) ?? (() => {}),
   };
@@ -59,13 +75,11 @@ function composerBridge(module, commands) {
 
 const emptyDraft = Object.freeze({});
 
-// Pinned T3 0.1.17 command and Effect exports. The patch lives only while the
-// composer is mounted. It changes selection metadata, never message content.
-const commandsModule = "/assets/PierreEntryIcon-CBgEP0BP.js";
+// The patch lives only while the composer is mounted. It changes selection metadata.
 function stockTurnHook(command, effect) {
   if (
     command?.label !== "environment-data:commands:thread:start-turn" ||
-    !["sB", "JB", "Yz", "rB"].every((k) => typeof effect[k] === "function")
+    !Object.values(effect).every((fn) => typeof fn === "function")
   ) {
     throw new Error("Unsupported T3 send command.");
   }
@@ -83,19 +97,22 @@ function stockTurnHook(command, effect) {
       input.message.text?.trimStart().startsWith("/")
     )
       return send.call(command, registry, request);
-    const attempt = effect.sB("Orchestrator.select")(function* (failure, tried, rejected) {
-      const route = yield* effect.JB({ try: () => handler(input.modelSelection, failure, tried, rejected), catch: (e) => e });
+    const attempt = effect.fn("Orchestrator.select")(function* (failure, tried, rejected) {
+      const route = yield* effect.tryPromise({
+        try: () => handler(input.modelSelection, failure, tried, rejected),
+        catch: (e) => e,
+      });
       const next = { ...input, ...route };
       if (input.bootstrap?.createThread)
         next.bootstrap = { ...input.bootstrap, createThread: { ...input.bootstrap.createThread, ...route } };
       const task = send.call(command, registry, { ...request, input: next });
       if (!route.modelSelection) return yield* task;
       tried.add(rowKey(route.modelSelection));
-      return yield* effect.Yz(task, (cause) => {
+      return yield* effect.catchCause(task, (cause) => {
         const reasons = cause.reasons;
         const error = reasons?.length === 1 && reasons[0]._tag === "Fail" ? reasons[0].error : null;
         // Never replay an accepted or ambiguous submission.
-        if (!error || error.accepted !== false || error.runId || !rejectionDelay(error)) return effect.rB(cause);
+        if (!error || error.accepted !== false || error.runId || !rejectionDelay(error)) return effect.failCause(cause);
         return attempt(error, tried, route.modelSelection);
       });
     });

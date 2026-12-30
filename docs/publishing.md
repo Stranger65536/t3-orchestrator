@@ -10,7 +10,7 @@ Initial publication requires a public GitHub repository with the `t3code-extensi
 
 ## Build and verify
 
-Use Node.js 22 or newer, Python 3.9 or newer, and a recognized pre-hook T3EX 0.1.17 archive. The archive stays local. Update both `plugin.json` and `package.json` to the same version before regenerating.
+Use Node.js 22 or newer, Python 3.9 or newer, and a recognized pre-hook T3EX 0.1.17 or 0.1.18 archive. The archive stays local. Update both `plugin.json` and `package.json` to the same version before regenerating.
 
 ```text
 npm run prepare:github

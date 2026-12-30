@@ -206,4 +206,5 @@ function quotaEdits() {
   ];
 }
 
-module.exports = { runtimeEdits, quotaEdits, pickerEvents, userTurn, notice, orchestratorTurn, orchestratorAnswer, recoverQuotaRun };
+module.exports = { runtimeEdits, quotaEdits, pickerEvents, userTurn, notice, orchestratorCall,
+  orchestratorTurn, orchestratorAnswer, recoverQuotaRun };

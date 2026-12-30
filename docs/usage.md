@@ -49,6 +49,8 @@ The compatible hook enforces named presets for delegated tasks. Use the exact ro
 
 The Subagents panel recognizes role prefixes. Settings has independent switches for showing effort next to model names in session and subagent details. Entries without recorded effort display their model only. Orchestrator leaves the user's prompt and assistant response text intact.
 
+Omit explicit model, provider, and effort fields when dispatching through a named preset. If an explicit target conflicts with the role's resolved route, T3 rejects the request before launching a child. To use a different model, edit the role group in Orchestrator Settings or select a different preset.
+
 ## Android
 
 Connect Android to the environment running the current T3EX hook. On an existing desktop thread, open it once after upgrading to sync the selection and custom presets.

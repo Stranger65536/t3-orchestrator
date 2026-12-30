@@ -28,14 +28,14 @@ test("row identity survives native conversion while usage blocks apply across va
 test("send command retries only confirmed pre-acceptance failures with the next exact row",async()=>{
   // Execute the generator against a minimal Effect adapter.
   const fx = {
-    sB:()=>fn=>(...args)=>(async()=>{
+    fn:()=>fn=>(...args)=>(async()=>{
       const gen=fn(...args); let step=gen.next();
       while(!step.done) step=gen.next(await step.value);
       return step.value;
     })(),
-    JB:function*(o){return yield o.try()},
-    Yz:function*(task,recover){return yield task.catch(error=>recover({reasons:[{_tag:"Fail",error}]}))},
-    rB:c=>Promise.reject(c.reasons[0].error),
+    tryPromise:function*(o){return yield o.try()},
+    catchCause:function*(task,recover){return yield task.catch(error=>recover({reasons:[{_tag:"Fail",error}]}))},
+    failCause:c=>Promise.reject(c.reasons[0].error),
   };
   for(const error of [{accepted:false},{accepted:true},{accepted:false,runId:"running"},{}]){
     const sent=[];
@@ -85,7 +85,7 @@ test("packaged resolver runs all 19 role chains, skips a disabled project provid
   // Interpret just the pinned generator. Keep native target resolution and
   // project access as the two adapters, with no live child launches.
   const resolve=compileFunction("return "+body.slice(start,end),
-    ["U","gc","failure$2","parentWorkspaceCwd","resolveTargetRechecking","s","r","f","g","t3xRoute"]);
+    ["U","gc","failure$2","parentWorkspaceCwd","resolveTargetRechecking","s","r","f","g","t3xRoute","t"]);
   const effect=run=>({
     *[Symbol.iterator](){return run()},
     pipe(op){return op(this)}
@@ -106,10 +106,21 @@ test("packaged resolver runs all 19 role chains, skips a disabled project provid
       return {modelSelection:{instanceId:target.providerInstanceId,model:target.model,options:target.options}};
     }),{thread:{projectId:"p"}},{
       isProviderInstanceEnabledForProject:({instanceId})=>effect(()=>enabled||instanceId!==targets[0].providerInstanceId)
-    },targets.map(t=>({instanceId:t.providerInstanceId})),false,{targets})[Symbol.iterator]().next().value;
+    },targets.map(t=>({instanceId:t.providerInstanceId})),false,{targets},{})[Symbol.iterator]().next().value;
     const expected=targets[enabled?0:1];
     assert.deepEqual(selected,[expected.providerInstanceId]);
     assert.equal(result.modelSelection.model,expected.model);
     assert.deepEqual(Object.fromEntries(result.modelSelection.options.map(o=>[o.id,o.value])),expected.options);
   }
+  const targets = delegationPolicy("deepseek-pi-only",presets).roles["Code Reviewer"];
+  const review = requested => resolve(U,gc,failure,()=>effect(()=>"/repo"),
+    ({target})=>effect(()=>({modelSelection:{instanceId:target.providerInstanceId,model:target.model,options:target.options}})),
+    {thread:{projectId:"p"}},{isProviderInstanceEnabledForProject:()=>effect(()=>true)},
+    [{instanceId:"pi"}],false,{targets},{title:"[Code Reviewer] Inspect the diff",target:requested})
+    [Symbol.iterator]().next().value;
+  assert.throws(()=>review({providerInstanceId:"pi",model:"openrouter/z-ai/glm-5.3-flash"}),
+    error=>error.code==="invalid_request" && error.message.includes("deepseek-v4.1-flash-1214"));
+  assert.throws(()=>review({options:{thinking:"low"}}),error=>error.code==="invalid_request");
+  assert.equal(review({model:targets[0].model,options:{thinking:"max"}}).modelSelection.model,targets[0].model);
+  assert.equal(review(undefined).modelSelection.model,targets[0].model);
 });

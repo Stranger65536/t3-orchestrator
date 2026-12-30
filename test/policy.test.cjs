@@ -58,6 +58,31 @@ test("reopen, repair, remove across threads and keep unrelated selections", asyn
   assert.throws(()=>f.validatePreset(" DEFAULT ",{},{},"id",[]),/reserved/);
 });
 
+test("native draft changes keep the Orchestrator preset and its backend role routes", async () => {
+  const {state, chat, backend, ThreadControls, delegationPolicy, presets} = fixture();
+  const policy = delegationPolicy("codex-only", presets);
+  state.set("thread:env:a", {role: "orchestrator", preset: "codex-only"});
+  backend.set("a", policy);
+  let draft = {}, watch, send;
+  const row = presets["codex-only"].lanes.router[0];
+  const catalog = [{
+    instanceId: row.instanceId,
+    models: [{id: row.model, options: Object.entries(row.options).map(([id, value]) => ({id, values: [value]}))}],
+  }];
+  ThreadControls({chat, catalog, bridge: {
+    readDraft: () => draft,
+    subscribeDraft: callback => { watch = callback; },
+    subscribeTurn: (_, callback) => { send = callback; },
+    sync() {},
+  }});
+  const native = {instanceId: row.instanceId, model: "other-model"};
+  draft = {modelSelectionExplicit: true, activeProvider: row.instanceId, modelSelectionByProvider: {[row.instanceId]: native}};
+  watch();
+  assert.equal((await send(native)).modelSelection.model, row.model);
+  assert.equal(state.get("thread:env:a").preset, "codex-only");
+  assert.deepEqual(backend.get("a"), policy);
+});
+
 test("a named send rejects old hooks and writes that did not stick",async()=>{
   const f=fixture();
   f.state.set("thread:env:a",{preset:"codex-only"});
@@ -95,4 +120,16 @@ test("a mobile selection wins on reopen, then a fresh desktop choice takes effec
   await reconcileThreadPreset(chat);
   assert.equal(state.get(key).preset,"default");
   assert.equal(applied.length,1);
+});
+
+test("a managed send stops when the backend retains a different role", async () => {
+  const {state, chat, host, reconcileThreadPreset, delegationPolicy, presets} = fixture();
+  state.set("thread:env:a", {role: "orchestrator", preset: "codex-only", mobileRevision: "rev"});
+  const policy = delegationPolicy("codex-only", presets);
+  const selection = {role: "builder", preset: "codex-only", revision: "rev"};
+  host.server.call = async name => {
+    if (name === "delegation.status")
+      return {version: 1, compatible: true, mobile: true, selection, policy};
+  };
+  await assert.rejects(reconcileThreadPreset(chat), /verify the selected role and preset/);
 });

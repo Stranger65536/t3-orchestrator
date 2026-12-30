@@ -151,7 +151,7 @@ export async function prepareExternalArchive(planFile) {
   const job = await readJson(planFile);
   if (!job || (await readJson(job.activePlan))?.token !== job.token)
     throw new Error("This installer attempt was superseded.");
-  const patch = HOOK_PATCH;
+  const patch = patchForVersion(HOOK_PATCHES, job.t3Version ?? "0.1.17");
   let hashes;
   if (job.operation === "restore") {
     if (
@@ -198,7 +198,13 @@ export async function prepareExternalArchive(planFile) {
   await writeJson(planFile, prepared);
 }
 
-function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
+function patchForVersion(patches, version) {
+  const patch = patches.find(candidate => candidate.t3Version === version);
+  if (!patch) throw new Error("The installed T3EX build is outside the supported patch target.");
+  return patch;
+}
+
+function hookPatcher(t3x, patches, helperScript, launcherScript, posixScript) {
   const planPath = path.join(t3x.dataDir, "hook-install.json");
   const statusPath = path.join(t3x.dataDir, "hook-install-status.json");
   const logPath = path.join(t3x.dataDir, "hook-installer.log");
@@ -233,7 +239,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
 
   async function identifyInstall(forInstall = true) {
     const platform = process.platform;
-    let archive, bundle, plist, executable, terminal;
+    let archive, bundle, plist, executable, terminal, t3Version;
     if (platform === "darwin") {
       bundle = path.join(os.homedir(), "Applications", "T3 Code Extensions.app");
       plist = path.join(bundle, "Contents", "Info.plist");
@@ -242,9 +248,9 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
           encoding: "utf8",
           timeout: 5000,
         }).trim();
+      t3Version = read("CFBundleShortVersionString");
       if (
         read("CFBundleIdentifier") !== "local.t3-extensions.app" ||
-        read("CFBundleShortVersionString") !== patch.t3Version ||
         !JSON.parse(read("ElectronAsarIntegrity", "json"))["Resources/app.asar"]
       ) {
         throw new Error("The installed macOS T3EX bundle is outside the supported patch target.");
@@ -274,10 +280,12 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
         if (forInstall) terminal = await findTerminal();
       } else throw new Error("This platform is outside the supported T3EX patch targets.");
       const marker = await readJson(path.join(root, "t3-extensions.json"));
-      if (marker?.id !== "local.t3-extensions.app" || marker.t3Version !== patch.t3Version) {
+      if (marker?.id !== "local.t3-extensions.app") {
         throw new Error("The installed T3EX build is outside the supported patch target.");
       }
+      t3Version = marker.t3Version;
     }
+    const patch = patchForVersion(patches, t3Version);
     const fold = (p) => (platform === "win32" ? p.toLowerCase() : p);
     if (
       !(await fsp.stat(executable)).isFile() ||
@@ -289,6 +297,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     if (forInstall) await fsp.access(path.dirname(archive), fs.constants.W_OK);
     return {
       archive,
+      t3Version,
       executable,
       bundle,
       plist,
@@ -322,6 +331,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     finishing ??= (async () => {
       const [job, previous] = await Promise.all([readJson(planPath), readJson(statusPath)]);
       if (previous?.state !== "installed" || !job) return;
+      const patch = patchForVersion(patches, job.t3Version ?? "0.1.17");
       if (job.operation === "restore") {
         if (!t3x.delegation && (await verifiedDigest(job.archive, patch)) === patch.before) {
           await writeJson(statusPath, { state: "ready", step: "complete", message: "Stock T3EX archive restored." });
@@ -385,6 +395,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       return { state: "scheduled", step: "launch", message: "Opening the installer window." };
     if (t3x.delegation?.version === 1) {
       const info = await identifyInstall();
+      const patch = patchForVersion(patches, info.t3Version);
       if (patch.upgrades.some(u => info.digest === u.before))
         return { state: "installable", canInstall: true, message: "Resolver update required." };
       if (info.digest !== patch.after)
@@ -400,6 +411,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
       };
     }
     const info = await identifyInstall();
+    const patch = patchForVersion(patches, info.t3Version);
     if (info.digest === patch.after)
       return {
         state: "error",
@@ -420,6 +432,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
   }
 
   async function restoreBackup(info) {
+    const patch = patchForVersion(patches, info.t3Version);
     let legacy;
     const prior = await readJson(planPath);
     const base = info.bundle ? info.bundle + ".app-asar" : info.archive;
@@ -453,6 +466,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
     const run = (async () => {
       if ((await status(scope, true)).state === "scheduled") throw new Error("An installer window is already open.");
       const info = await identifyInstall();
+      const patch = patchForVersion(patches, info.t3Version);
       const expected = operation === "restore" ? patch.after : patch.before;
       if (info.digest !== expected && !(operation === "install" && patch.upgrades.some(u => info.digest === u.before)))
         throw new Error("The installed T3EX archive does not match this operation.");
@@ -576,7 +590,7 @@ function hookPatcher(t3x, patch, helperScript, launcherScript, posixScript) {
   let verified;
   async function compatible() {
     try {
-      verified ??= identifyInstall(false).then((info) => info.digest === patch.after);
+      verified ??= identifyInstall(false).then((info) => info.digest === patchForVersion(patches, info.t3Version).after);
       const ok = await verified;
       if (!ok) verified = null;
       return ok;

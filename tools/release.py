@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("stock", type=Path, help="Verified pre-hook T3EX 0.1.17 ASAR")
+    parser.add_argument("stock", type=Path, help="Verified pre-hook T3EX 0.1.17 or 0.1.18 ASAR")
     args = parser.parse_args()
     archive = args.stock.resolve(strict=True)
     subprocess.run(["node", "--test"], cwd=ROOT, check=True)

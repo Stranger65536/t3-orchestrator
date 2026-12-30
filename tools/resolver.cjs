@@ -28,4 +28,30 @@ function upgradeResolver(source) {
   return source.slice(0,start) + body +
     "\n      yield* checkAvailability(target, f, s.thread.projectId, r, failure$2);\n" + source.slice(end);
 }
-module.exports = { upgradeResolver };
+
+function guardExplicitTarget(source) {
+  const options = '"effort","reasoningEffort","variant"';
+  const start = "    return yield* t3xRoute.targets.reduceRight(";
+  const end = "      unavailable,\n    );";
+  for (const anchor of [options, start, end]) assert.equal(source.split(anchor).length, 2);
+  return source
+    .replace(options, '"effort","reasoningEffort","thinking","variant"')
+    .replace(start, "    const resolved = yield* t3xRoute.targets.reduceRight(")
+    .replace(end, () => end + `
+    const requested = t.target;
+    const selected = resolved.modelSelection;
+    const requestedOptions = Array.isArray(requested?.options)
+      ? requested.options : Object.entries(requested?.options ?? {}).map(([id,value]) => ({id,value}));
+    if (requested &&
+        (requested.providerInstanceId !== undefined && requested.providerInstanceId !== selected.instanceId ||
+         requested.model !== undefined && requested.model !== selected.model ||
+         requestedOptions.some(({id,value}) => !selected.options?.some(o => o.id === id && o.value === value)))) {
+      const role = /^\\[([^\\]]+)\\]/.exec(t.title ?? "")?.[1] ?? "this role";
+      return yield* failure$2("invalid_request", "The active preset routes " + role + " to " +
+        selected.instanceId + "/" + selected.model + ". The requested target conflicts with that route. " +
+        "Omit the explicit provider, model and options to use the preset, or change the role's route in Orchestrator Settings.");
+    }
+    return resolved;`);
+}
+
+module.exports = { upgradeResolver, guardExplicitTarget };

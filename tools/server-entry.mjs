@@ -1,5 +1,5 @@
 export function activate(t3x) {
-  const patcher = hookPatcher(t3x, HOOK_PATCH, HOOK_HELPER, HOOK_LAUNCHER, HOOK_POSIX);
+  const patcher = hookPatcher(t3x, HOOK_PATCHES, HOOK_HELPER, HOOK_LAUNCHER, HOOK_POSIX);
   const mobile = mobileBridge(t3x);
   t3x.handle("mobile.catalog", mobile.publish);
   if (t3x.delegation) globalThis[mobileKey] = mobile;

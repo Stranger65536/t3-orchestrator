@@ -29,7 +29,7 @@ test("clean checkout produces identical package bytes and all pinned upgrades", 
   const text = first.at(-1).toString();
   const patch = JSON.parse(text.match(/^const HOOK_PATCH = (.*);$/m)[1]);
   assert.deepEqual(patch,makePatch());
-  assert.equal(patch.upgrades.length,6);
+  assert.equal(patch.upgrades.length,7);
   const server = path.join(dir,"dist/package/server.mjs");
   const lib = await import(pathToFileURL(server));
   const handlers = {};
@@ -38,9 +38,12 @@ test("clean checkout produces identical package bytes and all pinned upgrades", 
 
   // Use the real packed patcher with a tiny ASAR fixture to exercise receipts
   // and a restore after the short-lived launch plan has gone away.
-  const mini = {key:"main",before:sha256("stock"),after:sha256("patched"),upgrades:[],edits:[{from:"stock",to:"patched"}]};
+  const mini = {t3Version:"0.1.17",key:"main",before:sha256("stock"),after:sha256("patched"),upgrades:[],edits:[{from:"stock",to:"patched"}]};
+  const mini018 = {...mini, t3Version:"0.1.18", after:sha256("new patch"), edits:[{from:"stock",to:"new patch"}]};
   const fixture=path.join(dir,"fixture.mjs");
-  fs.writeFileSync(fixture,text.replace(/^const HOOK_PATCH = .*;$/m,()=> "const HOOK_PATCH = "+JSON.stringify(mini)+";"));
+  fs.writeFileSync(fixture,text
+    .replace(/^const HOOK_PATCH = .*;$/m,()=> "const HOOK_PATCH = "+JSON.stringify(mini)+";")
+    .replace(/^const HOOK_PATCHES = .*;$/m,()=> "const HOOK_PATCHES = [HOOK_PATCH,"+JSON.stringify(mini018)+"];"));
   const worker=await import(pathToFileURL(fixture));
   const archive=path.join(dir,"test.asar");
   const entry={offset:"0",size:5};
@@ -82,6 +85,10 @@ test("clean checkout produces identical package bytes and all pinned upgrades", 
     await worker.prepareExternalArchive(file);
     fs.unlinkSync(file);
   }
+  const newer = {...job,t3Version:"0.1.18",stage:archive+".newer.pending",backup:archive+".newer.backup"};
+  await prepare(newer);
+  assert.equal(readAsar(newer.stage).read("main").toString(),"new patch");
+  assert.equal(readAsar(archive).read("main").toString(),"stock");
   await prepare(job);
   fs.renameSync(archive,job.backup);
   fs.renameSync(job.stage,archive);

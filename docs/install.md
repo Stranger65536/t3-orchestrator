@@ -8,8 +8,8 @@ Start with the [T3EX host quick start](../README.md#install-t3-code-extensions) 
 
 | Component | Requirement |
 |---|---|
-| Desktop host | T3 Code Extensions (T3EX) targeting T3 Code **0.1.17** |
-| Local hook installer | A recognized, fingerprint-matched backend archive |
+| Desktop composer | T3 Code Extensions (T3EX) targeting T3 Code **0.1.17** or **0.1.18** |
+| Local hook installer | A recognized, fingerprint-matched T3 Code **0.1.17** or **0.1.18** backend archive |
 | Installer targets | Windows x64, Linux x64 or arm64, and macOS |
 | Android | T3 connected to a T3EX environment with the current hook installed |
 | Provider | An available provider and model that supports the exact options in the preset |
