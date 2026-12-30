@@ -38,3 +38,5 @@ A pull request merged into `main` starts verification on GitHub-hosted Windows, 
 The Oracle runner reads the stock archive from `/opt/t3o-release-inputs/t3ex-0.1.18-server.asar`. Keep the archive at that path readable by the runner and replace it when the supported backend fingerprint changes. In the private CI repository, **Run workflow** rehearses packaging by default.
 
 After a merge, check the hosted verification run and the private publisher run. Then open the latest GitHub release and check that its tag matches the version in the bundled manifest. The release page should list both the ZIP and its SHA-256 checksum.
+
+The private publisher checks for eligible merges every ten minutes. To publish an eligible merge sooner, run the private workflow with its **Publish the next eligible release** option enabled.
