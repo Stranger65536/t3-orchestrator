@@ -16,3 +16,25 @@ jobs:
           node-version: 24
       - run: node --test
       - run: node tools/build-package.cjs
+  verify-self-hosted:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux ARM64
+            labels: [self-hosted, Linux, ARM64, t3-orchestrator-oracle]
+          - platform: macOS x64
+            labels: [self-hosted, macOS, X64, t3-orchestrator-mac]
+    name: Verify on ${{ matrix.platform }}
+    runs-on: ${{ matrix.labels }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test
+      - run: node tools/build-package.cjs
