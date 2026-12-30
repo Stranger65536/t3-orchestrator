@@ -84,8 +84,8 @@ def main(stock):
         version = ".".join(map(str, requested))
         tag = "v" + version
         set_version(version)
-    command("npm", "run", "prepare:github", "--", stock)
-    command("npm", "run", "release", "--", stock)
+    command("npm", "run", "prepare:github")
+    command(sys.executable, "tools/release.py", stock)
     archive = Path("dist") / f"t3-orchestrator-{version}.zip"
     checksum = archive.with_suffix(".zip.sha256")
     checksum.write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n", encoding="ascii")
