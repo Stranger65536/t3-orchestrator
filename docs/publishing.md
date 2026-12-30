@@ -36,3 +36,5 @@ Only files listed by the manifest are installed through the Community button. Do
 A pull request merged into `main` starts verification on Windows, Oracle Linux, and macOS. After those jobs pass, the Oracle runner verifies the release against its local stock T3EX archive and publishes the ZIP and SHA-256 file with GitHub-generated notes. The job uses the next patch version unless the merged manifests specify a higher stable version. It pushes the version commit and matching annotated tag together.
 
 The Oracle runner reads the stock archive from `/opt/t3o-release-inputs/t3ex-0.1.18-server.asar`. Keep the archive at that path readable by the runner and replace it when the supported backend fingerprint changes. GitHub's **Run workflow** button on `main` builds and verifies a rehearsal without pushing a version commit, tag, or release.
+
+After a merge, open the workflow run for the merge commit and check that the Oracle release job succeeded. Then open the latest GitHub release and check that its tag matches the version in the bundled manifest. The release page should list both the ZIP and its SHA-256 checksum.
