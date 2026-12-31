@@ -21,8 +21,9 @@ Already have **T3 Code Extensions (T3EX)** targeting T3 Code 0.1.17 or 0.1.18? S
 2. Find **T3 Orchestrator** in Community and select **Install**. You can also add this repository by its URL.
 3. Open **T3 Orchestrator → Settings** and choose **Install hook and restart** to enforce presets for delegated tasks.
 4. Review the backup and restart in the external installer, then type `YES`. Reopen your thread when T3EX returns.
+5. To make Claude or Codex threads act as Orchestrator when that role is selected, choose **Install** under **Orchestrator role hook** in Settings. See [the role hook](docs/usage.md#orchestrator-role-hook).
 
-For a manual install, download `t3-orchestrator-0.17.9.zip` from [Releases](https://github.com/Stranger65536/t3-orchestrator/releases). Use **Browse → Upload ZIP**, then follow the same hook setup.
+For a manual install, download `t3-orchestrator-0.18.0.zip` from [Releases](https://github.com/Stranger65536/t3-orchestrator/releases). Use **Browse → Upload ZIP**, then follow the same hook setup.
 
 ### Install T3 Code Extensions
 

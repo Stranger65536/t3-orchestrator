@@ -891,6 +891,83 @@ function DelegationSettings() {
   );
 }
 
+function roleHookView({ state, needsApproval, message }) {
+  const views = {
+    missing: ["pending", "Not installed", [["install", "Install"]]],
+    outdated: ["error", "Does not match this plugin version", [["install", "Repair"], ["uninstall", "Uninstall"]]],
+    installed: needsApproval
+      ? ["pending", "Installed. Approve it in Codex with /hooks", [["uninstall", "Uninstall"]]]
+      : ["ready", "Installed", [["uninstall", "Uninstall"]]],
+    invalid: ["error", message, []],
+    custom: ["pending", "Custom home folder. Not managed here", []],
+    unsupported: ["pending", "Role hook not supported", []],
+  };
+  const [kind, text, actions] = views[state];
+  return { kind, text, actions };
+}
+
+function RoleHookSettings() {
+  const { catalog } = usePresetCatalog();
+  const providers = catalog.map((provider) => ({
+    instanceId: providerId(provider),
+    driver: provider.driver ?? providerId(provider),
+    name: provider.displayName ?? providerId(provider),
+  }));
+  const key = providers.map((provider) => provider.instanceId + ":" + provider.driver).join();
+  const [rows, setRows] = React.useState([]);
+  const [error, setError] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+
+  const refresh = () => host.server.call("roleHooks.status", { providers }).then(
+    (next) => setRows(next),
+    (failure) => setError(failure.message)
+  );
+  React.useEffect(() => {
+    void refresh();
+    // A settings file can change outside T3, so check again on return.
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [key]);
+
+  async function apply(instanceId, action) {
+    setBusy(true);
+    setError("");
+    try {
+      await host.server.call("roleHooks.apply", { providers, instanceId, action });
+    } catch (failure) {
+      setError(failure.message);
+    }
+    await refresh();
+    setBusy(false);
+  }
+
+  return h(
+    "div",
+    { className: "t3o-effort-preferences t3o-delegation-settings" },
+    h("h3", null, "Orchestrator role hook"),
+    h("p", null, "Tells Claude and Codex threads on this computer to act as Orchestrator when that role is selected."),
+    rows.map((row) => {
+      const view = roleHookView(row);
+      const name = providers.find((provider) => provider.instanceId === row.instanceId)?.name ?? row.instanceId;
+      return h(
+        "div",
+        { className: "t3o-setup-actions", key: row.instanceId },
+        h("span", null, name),
+        h(
+          "span",
+          { className: "t3o-setup-status", "data-state": view.kind },
+          h("span", { className: "t3o-setup-dot", "aria-hidden": true }),
+          view.text
+        ),
+        view.actions.map(([action, label]) =>
+          h("button", { type: "button", key: action, disabled: busy, "aria-label": label + " role hook for " + name,
+            onClick: () => apply(row.instanceId, action) }, label))
+      );
+    }),
+    error && h("p", { role: "alert" }, error)
+  );
+}
+
 function PresetSettings({ ui } = {}) {
   const all = upgradePresetCatalog(host.storage.use(presetStorageKey, presets));
   const { environments, environmentId, catalog, setEnvironment } = usePresetCatalog();
@@ -1059,6 +1136,7 @@ function PresetSettings({ ui } = {}) {
     "section",
     { className: "t3-orchestrator-settings", "aria-label": "Manage orchestration presets" },
     h(DelegationSettings),
+    h(RoleHookSettings),
     h(EffortDisplaySettings, { ui }),
     h(
       "div",

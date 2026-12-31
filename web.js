@@ -483,19 +483,26 @@ function subagentEffort(subagent, row) {
   return null;
 }
 
-// The pinned T3 renderer does not expose tooltip slots. Read the native tooltip
-// component's props so identical thread titles cannot mix up recorded selections.
+// Model settings of subagent child threads, keyed by thread id. Shared by every composer
+// instance so that they all draw the same labels.
+const childSelections = new Map();
+
+// The T3 renderer does not expose tooltip slots. Read the native component's props so identical
+// thread titles cannot mix up recorded selections. Match props, never minified component names.
 function detailProps(element) {
   const key = Object.keys(element).find((key) => key.startsWith("__reactFiber$"));
   let detail;
   for (let fiber = element[key]; fiber; fiber = fiber.return) {
-    const kind = fiber.type?.name;
-    if (kind !== "sY" && kind !== "cf" && kind !== "sw") continue;
     const props = fiber.memoizedProps;
     if (!props) continue;
-    detail ??= { kind, props };
-    if (kind === "sw") detail.row = props.row;
-    if (kind === "sw" || kind === "sY") break;
+    if (props.row?.subagent || props.row?.rawSubagent) {
+      if (!detail) return { kind: "row", props, row: props.row };
+      detail.row = props.row;
+      break;
+    }
+    if (typeof props.modelLabel === "string" && "thread" in props) return detail ?? { kind: "session", props };
+    if ("providerInstanceId" in props && "modelSelection" in props && "model" in props)
+      detail ??= { kind: "detail", props };
   }
   return detail;
 }
@@ -506,10 +513,11 @@ function updateEffortDetails(display) {
     'div.min-w-0.truncate[class~="text-foreground/75"], span.min-w-0.truncate, [data-subagent-panel-row] span.shrink-0'
   )) {
     const data = detailProps(element);
-    if (!data) continue;
-    const { kind, props } = data;
-    const isSession = kind === "sY";
-    const isRow = kind === "sw";
+    const rowId = element.closest?.("[data-subagent-panel-row]")?.getAttribute("data-subagent-panel-row");
+    if (!data && !rowId) continue;
+    const { kind, props } = data ?? { kind: "row" };
+    const isSession = kind === "session";
+    const isRow = kind === "row";
     if (isSession) {
       if (element.tagName !== "DIV" || !props.modelLabel) continue;
       const modelLabel =
@@ -534,7 +542,7 @@ function updateEffortDetails(display) {
       continue;
     }
 
-    const child = isRow ? props.row?.subagent ?? props.row?.rawSubagent : props;
+    const child = isRow ? data?.row.subagent ?? data?.row.rawSubagent : props;
     const selection = isSession ? props.thread?.modelSelection : null;
     const nativeEffort =
       isSession || isRow
@@ -551,7 +559,9 @@ function updateEffortDetails(display) {
     }
     if (display[isSession ? "session" : "subagent"] === false) continue;
     if (isSession && props.modelInstanceId !== selection?.instanceId) continue;
-    const effort = isSession ? recordedEffort(selection) : child && subagentEffort(child, data.row);
+    const effort = isSession
+      ? recordedEffort(selection)
+      : (child && subagentEffort(child, data.row)) ?? recordedEffort(childSelections.get(rowId));
     if (!effort) continue;
     const badge = element.querySelector(".t3o-recorded-effort") ?? document.createElement("span");
     badge.className = "t3o-recorded-effort";
@@ -564,6 +574,20 @@ function updateEffortDetails(display) {
     if (element.matches(".t3o-recorded-effort")) element.remove();
     else element.classList.remove("t3o-hide-native-effort");
   }
+}
+
+// Reads one child thread through the extension API, which does not depend on T3 component internals.
+function ChildSelection({ environmentId, threadId, onChange }) {
+  const atom = React.useMemo(
+    () => host.t3.atoms.threads.threadShellAtom({ environmentId, threadId }),
+    [environmentId, threadId]
+  );
+  const selection = host.t3.useAtom(atom)?.modelSelection;
+  React.useEffect(() => {
+    childSelections.set(threadId, selection);
+    onChange();
+  }, [threadId, selection]);
+  return null;
 }
 
 function ComposerControls(chat) {
@@ -582,6 +606,8 @@ function ComposerControls(chat) {
         node.classList.remove("t3o-hide-native-effort");
     };
   }, [sessionEffort, subagentEffort]);
+  const [rowIds, setRowIds] = React.useState([]);
+  const redraw = () => updateEffortDetails({ session: sessionEffort, subagent: subagentEffort });
   const [bridge, setBridge] = React.useState(null);
   const [error, setError] = React.useState(null);
   const [mount, setMount] = React.useState(null);
@@ -691,6 +717,10 @@ function ComposerControls(chat) {
       const heading = chevron?.closest('button, [role="button"]') ?? chevron?.parentElement;
       if (heading && heading.nextElementSibling !== threadBadge) heading.after(threadBadge);
       showChildRoleBadges();
+      const ids = [...document.querySelectorAll("[data-subagent-panel-row]")]
+        .map((row) => row.getAttribute("data-subagent-panel-row"))
+        .filter(Boolean);
+      setRowIds((previous) => (previous.join("\n") === ids.join("\n") ? previous : ids));
     }
     attach();
     setNoticeMount(notice);
@@ -734,7 +764,15 @@ function ComposerControls(chat) {
       bridge.createPortal(
         h("span", { className: "t3-orchestrator-role-badge", title: "Current role" }, roleLabel(role)),
         titleMount
-      )
+      ),
+    ...(subagentEffort === false ? [] : rowIds).map((threadId) =>
+      h(ChildSelection, {
+        key: "effort:" + threadId,
+        environmentId: chat.environmentId,
+        threadId,
+        onChange: redraw,
+      })
+    )
   );
 }
 

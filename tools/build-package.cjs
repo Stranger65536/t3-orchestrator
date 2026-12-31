@@ -139,6 +139,8 @@ function build(archive) {
     "const HOOK_HELPER = " + JSON.stringify(read("tools/install-hook.ps1")) + ";",
     "const HOOK_LAUNCHER = " + JSON.stringify(read("tools/launch-hook.ps1")) + ";",
     "const HOOK_POSIX = " + JSON.stringify(read("tools/install-hook-posix.cjs")) + ";",
+    "const ROLE_HOOK = " + JSON.stringify(read("tools/role-hook.cjs")) + ";",
+    read("tools/role-hook-host.mjs").replace("export { roleHooks };", ""),
     read("routing.js"), read("tools/mobile.mjs"), read("tools/server-entry.mjs"),
     "/*\n" + read("tools/t3ex/LICENSE") + "*/",
   ].join("\n");

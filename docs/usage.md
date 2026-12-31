@@ -51,6 +51,12 @@ The Subagents panel recognizes role prefixes. Settings has independent switches 
 
 Omit explicit model, provider, and effort fields when dispatching through a named preset. If an explicit target conflicts with the role's resolved route, T3 rejects the request before launching a child. To use a different model, edit the role group in Orchestrator Settings or select a different preset.
 
+## Orchestrator role hook
+
+Selecting the Orchestrator role picks its model. To also make Claude and Codex threads behave as Orchestrator, select **Install** for the provider under **Orchestrator role hook** in Settings. The hook needs Node.js on `PATH` and the T3EX routing hook, which saves each thread's role. Start a new session after installing.
+
+The hook adds the rules at thread start, resume and compaction, and when the role changes. With a named preset it also blocks the native subagent tool, so delegation goes through `delegate_task`. It edits `settings.json` (Claude) or `hooks.json` (Codex), keeps your other settings and makes a one-time `.t3o.bak` backup. Codex runs it only after you approve it with `/hooks`. **Repair** appears when the installed hook does not match this plugin version. Provider instances with a custom home folder are not managed.
+
 ## Android
 
 Connect Android to the environment running the current T3EX hook. On an existing desktop thread, open it once after upgrading to sync the selection and custom presets.
