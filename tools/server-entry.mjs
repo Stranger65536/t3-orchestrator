@@ -3,6 +3,9 @@ export function activate(t3x) {
   const mobile = mobileBridge(t3x);
   t3x.handle("mobile.catalog", mobile.publish);
   if (t3x.delegation) globalThis[mobileKey] = mobile;
+  const hooks = roleHooks(t3x, ROLE_HOOK);
+  t3x.handle("roleHooks.status", (request) => hooks.status(request));
+  t3x.handle("roleHooks.apply", (request) => hooks.apply(request));
   void patcher.resume().catch((error) => t3x.log(error.message));
   t3x.handle("delegation.status", async (scope) => {
     if (!t3x.delegation) return { version: 0 };

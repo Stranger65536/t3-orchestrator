@@ -703,6 +703,203 @@ const HOOK_PATCHES = [HOOK_PATCH, {"t3Version":"0.1.18","key":"apps/server/dist/
 const HOOK_HELPER = "param([string]$PlanPath, [string]$RelaunchContext)\n$ErrorActionPreference = 'Stop'\nif (-not $RelaunchContext) { $plan = Get-Content -LiteralPath $PlanPath -Raw -Encoding UTF8 | ConvertFrom-Json }\nfunction Test-CurrentJob {\n  if (-not $plan.token) { return $true }\n  $active = [IO.File]::ReadAllText($plan.activePlan) | ConvertFrom-Json\n  return $active.token -eq $plan.token\n}\nfunction Show-Step([string]$Message, [string]$Color) {\n  if (-not $plan.offline) { Write-Host $Message -ForegroundColor $Color }\n}\nfunction Write-Status([string]$State, [string]$Message, [string]$Step) {\n  $colors = @{scheduled=\"Cyan\"; installed=\"Cyan\"; cancelled=\"Yellow\"; error=\"Red\"}\n  Show-Step $Message $colors[$State]\n  $temp = $plan.status + '.worker'\n  [IO.File]::WriteAllText($temp, (@{state=$State; message=$Message; step=$Step; workerStarted=$true; workerPid=$PID} | ConvertTo-Json -Compress))\n  if ([IO.File]::Exists($plan.status)) {\n    $discard = $temp + \".previous\"\n    [IO.File]::Replace($temp, $plan.status, $discard, $false)\n    [IO.File]::Delete($discard)\n  } else { [IO.File]::Move($temp, $plan.status) }\n}\nfunction Get-Digest([string]$File) {\n  $stream = [IO.File]::OpenRead($File)\n  $sha = [Security.Cryptography.SHA256]::Create()\n  try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace(\"-\", \"\") }\n  finally { $sha.Dispose(); $stream.Dispose() }\n}\nfunction Restore-Archive {\n  if ((Get-Digest $plan.archive) -ne $plan.stagedHash -or (Get-Digest $plan.backup) -ne $plan.originalHash) {\n    throw 'The archives changed after installation. The backup was kept for manual recovery.'\n  }\n  $failed = $plan.backup + \".failed\"\n  [IO.File]::Replace($plan.backup, $plan.archive, $failed, $false)\n}\nfunction Initialize-DesktopLaunch {\n  Add-Type -TypeDefinition @'\nusing System;\nusing System.ComponentModel;\nusing System.Runtime.InteropServices;\nusing System.Text;\n\npublic sealed class T3DesktopLaunch {\n  public string CommandLine;\n  public string Directory;\n  private string environment;\n\n  [DllImport(\"kernel32\", SetLastError = true)]\n  private static extern IntPtr OpenProcess(int access, bool inherit, int pid);\n  [DllImport(\"kernel32\")]\n  private static extern bool CloseHandle(IntPtr handle);\n  [DllImport(\"ntdll\")]\n  private static extern int NtQueryInformationProcess(IntPtr handle, int kind, IntPtr[] info, int size, out int length);\n  [DllImport(\"kernel32\", SetLastError = true)]\n  private static extern bool ReadProcessMemory(IntPtr handle, IntPtr address, byte[] buffer, IntPtr size, out IntPtr read);\n\n  [StructLayout(LayoutKind.Sequential)]\n  private struct StartupInfo {\n    public int size;\n    public IntPtr reserved, desktop, title;\n    public int x, y, width, height, xChars, yChars, fill, flags;\n    public short show, reservedSize;\n    public IntPtr reservedBytes, stdin, stdout, stderr;\n  }\n  [StructLayout(LayoutKind.Sequential)]\n  private struct ProcessInfo {\n    public IntPtr process, thread;\n    public int pid, tid;\n  }\n  [DllImport(\"kernel32\", CharSet = CharSet.Unicode, SetLastError = true)]\n  private static extern bool CreateProcessW(string app, StringBuilder command, IntPtr processSecurity,\n    IntPtr threadSecurity, bool inheritHandles, int flags, IntPtr env, string directory,\n    ref StartupInfo startup, out ProcessInfo process);\n\n  private static byte[] Read(IntPtr handle, long address, int size) {\n    var bytes = new byte[size];\n    IntPtr read;\n    if (!ReadProcessMemory(handle, new IntPtr(address), bytes, new IntPtr(size), out read) || read.ToInt64() != size)\n      throw new InvalidOperationException(\"Could not read the T3EX launch context.\");\n    return bytes;\n  }\n\n  public static T3DesktopLaunch Capture(int pid, string commandLine) {\n    if (IntPtr.Size != 8 || String.IsNullOrEmpty(commandLine))\n      throw new InvalidOperationException(\"Could not identify the 64-bit T3EX launch.\");\n    IntPtr handle = OpenProcess(0x410, false, pid);\n    if (handle == IntPtr.Zero) throw new InvalidOperationException(\"Could not open the running T3EX process.\");\n    try {\n      var info = new IntPtr[6];\n      int length;\n      if (NtQueryInformationProcess(handle, 0, info, 48, out length) != 0)\n        throw new InvalidOperationException(\"Could not locate the T3EX process parameters.\");\n      // Native 64-bit PEB.ProcessParameters and RTL_USER_PROCESS_PARAMETERS fields.\n      long parameters = BitConverter.ToInt64(Read(handle, info[1].ToInt64() + 0x20, 8), 0);\n      byte[] fields = Read(handle, parameters, 0x88);\n      int directorySize = BitConverter.ToUInt16(fields, 0x38);\n      long directoryAddress = BitConverter.ToInt64(fields, 0x40);\n      long envAddress = BitConverter.ToInt64(fields, 0x80);\n      string directory = Encoding.Unicode.GetString(Read(handle, directoryAddress, directorySize));\n      var env = new StringBuilder();\n      int page = Environment.SystemPageSize;\n      while (env.Length < 1024 * 1024) {\n        // Stay inside each mapped page until the double-NUL terminator.\n        int lengthInPage = page - (int)(envAddress % page);\n        byte[] bytes = Read(handle, envAddress, lengthInPage);\n        for (int i = 0; i < bytes.Length; i += 2) {\n          char value = (char)BitConverter.ToUInt16(bytes, i);\n          bool end = value == '\\0' && env.Length > 0 && env[env.Length - 1] == '\\0';\n          env.Append(value);\n          if (end) return new T3DesktopLaunch { CommandLine = commandLine, Directory = directory, environment = env.ToString() };\n        }\n        envAddress += lengthInPage;\n      }\n      throw new InvalidOperationException(\"The T3EX environment block did not have a terminator.\");\n    } finally { CloseHandle(handle); }\n  }\n\n  public string ExportEnvironment() { return environment; }\n\n  public static T3DesktopLaunch Import(string commandLine, string directory, string environment) {\n    return new T3DesktopLaunch { CommandLine = commandLine, Directory = directory, environment = environment };\n  }\n\n  public int Start(string executable) {\n    var startup = new StartupInfo();\n    startup.size = Marshal.SizeOf(typeof(StartupInfo));\n    IntPtr env = Marshal.StringToHGlobalUni(environment);\n    try {\n      ProcessInfo launched;\n      // DETACHED_PROCESS | CREATE_UNICODE_ENVIRONMENT. Preserve the native launch\n      // settings while keeping the desktop out of the installer console.\n      const int detachedUnicode = 0x008 | 0x400;\n      if (!CreateProcessW(executable, new StringBuilder(CommandLine), IntPtr.Zero, IntPtr.Zero, false,\n          detachedUnicode, env, Directory, ref startup, out launched))\n        throw new InvalidOperationException(\"Windows could not restart T3EX (error \" + Marshal.GetLastWin32Error() + \").\");\n      CloseHandle(launched.thread);\n      CloseHandle(launched.process);\n      return launched.pid;\n    } finally { Marshal.FreeHGlobal(env); }\n  }\n}\n'@\n}\nfunction Start-Desktop {\n  Add-Type -AssemblyName System.Security\n  $context = $PlanPath + '.relaunch'\n  $ack = $context + '.result'\n  $json = @{\n    executable=$plan.executable; commandLine=$launch.CommandLine\n    directory=$launch.Directory; environment=$launch.ExportEnvironment()\n  } | ConvertTo-Json -Compress\n  $data = [Text.Encoding]::Unicode.GetBytes($json)\n  $protected = [Security.Cryptography.ProtectedData]::Protect($data,$null,'CurrentUser')\n  [Array]::Clear($data,0,$data.Length)\n  [IO.File]::WriteAllBytes($context,$protected)\n  $shell = New-Object -ComObject Shell.Application\n  $exe = [IO.Path]::Combine($PSHOME,'powershell.exe')\n  $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File \"' + $PSCommandPath + '\" -RelaunchContext \"' + $context + '\"'\n  try {\n    $shell.ShellExecute($exe,$arguments,[IO.Path]::GetDirectoryName($PSCommandPath),'open',0)\n    $script:restartDispatched = $true\n    $deadline = [DateTime]::UtcNow.AddSeconds(15)\n    while (-not [IO.File]::Exists($ack) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }\n    if (-not [IO.File]::Exists($ack)) { throw 'The Windows desktop broker did not confirm the relaunch. The archive and backup were kept.' }\n    $result = [IO.File]::ReadAllText($ack) | ConvertFrom-Json\n    if ($result.error) {\n      $script:restartDispatched = $false\n      throw $result.error\n    }\n  } finally {\n    [IO.File]::Delete($context)\n    [IO.File]::Delete($ack)\n  }\n}\n\nif ($RelaunchContext) {\n  $result = @{}\n  try {\n    Add-Type -AssemblyName System.Security\n    $data = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($RelaunchContext),$null,'CurrentUser')\n    try { $context = [Text.Encoding]::Unicode.GetString($data) | ConvertFrom-Json }\n    finally { [Array]::Clear($data,0,$data.Length) }\n    [IO.File]::Delete($RelaunchContext)\n    Initialize-DesktopLaunch\n    $launch = [T3DesktopLaunch]::Import($context.commandLine,$context.directory,$context.environment)\n    $result.pid = $launch.Start($context.executable)\n  } catch {\n    $result.error = $_.Exception.Message\n  }\n  $ack = $RelaunchContext + '.result'\n  [IO.File]::WriteAllText($ack + '.tmp',($result | ConvertTo-Json -Compress))\n  [IO.File]::Move($ack + '.tmp',$ack)\n  exit 0\n}\n\nfunction Confirm-Operation {\n  Write-Status 'scheduled' 'Waiting for confirmation in this PowerShell window.' 'confirm'\n  Show-Step (\"Operation: \" + $plan.operation) Cyan\n  Show-Step (\"Archive to replace: \" + $plan.archive) Cyan\n  if ($plan.restoreSource) { Show-Step (\"Restore from: \" + $plan.restoreSource) Cyan }\n  Show-Step (\"Backup to create: \" + $plan.backup) Cyan\n  Show-Step (\"Executable to restart: \" + $plan.executable) Cyan\n  Show-Step (\"Working directory: \" + $launch.Directory) Cyan\n  Show-Step \"1. Stage and verify the replacement archive.\" Cyan\n  Show-Step \"2. Close T3EX and wait for its backend to exit.\" Cyan\n  Show-Step \"3. Replace the archive and keep the previous one as a backup.\" Cyan\n  Show-Step \"4. Relaunch with the captured command line and environment, then verify the result.\" Cyan\n  return (Read-Host 'Type YES to continue') -ceq 'YES'\n}\n$closed = $false\n$installed = $false\n$restarted = $false\n$restartDispatched = $false\n$step = 'launch'\ntry {\n  if (-not (Test-CurrentJob)) { exit 0 }\n  Show-Step \"T3 Orchestrator installer\" Cyan\n  if (-not $plan.offline) {\n    $desktop = Get-Process -Id $plan.desktopPid\n    $running = Get-CimInstance Win32_Process -Filter (\"ProcessId=\" + [int]$plan.desktopPid)\n    if ($running.ExecutablePath -ne $plan.executable -or $desktop.MainWindowHandle -eq 0) {\n      throw 'Could not identify the running T3EX desktop window.'\n    }\n    Initialize-DesktopLaunch\n    $launch = [T3DesktopLaunch]::Capture($desktop.Id, $running.CommandLine)\n    $step = 'confirm'\n    if (-not (Confirm-Operation)) {\n      if (Test-CurrentJob) { Write-Status 'cancelled' 'Archive operation cancelled.' $step }\n      exit 0\n    }\n    $status = Get-Content -LiteralPath $plan.status -Raw -Encoding UTF8 | ConvertFrom-Json\n    if (-not (Test-CurrentJob) -or $status.state -ne 'scheduled') {\n      throw 'This installer attempt was superseded. Open the installer again.'\n    }\n  }\n  $step = 'prepare'\n  Write-Status 'scheduled' '[1/4] Preparing and verifying the archive.' $step\n  if ($plan.prepareFile) {\n    $previousMode = $env:ELECTRON_RUN_AS_NODE\n    try {\n      $env:ELECTRON_RUN_AS_NODE = '1'\n      & $plan.executable $plan.prepareFile $PlanPath | Out-Host\n      if ($LASTEXITCODE -ne 0) { throw 'Archive preparation failed. See the installer output.' }\n    } finally { $env:ELECTRON_RUN_AS_NODE = $previousMode }\n    $plan = [IO.File]::ReadAllText($PlanPath) | ConvertFrom-Json\n  }\n  if ((Get-Digest $plan.stage) -ne $plan.stagedHash) { throw 'The staged archive failed verification.' }\n  $step = 'close'\n  if (-not $plan.offline) {\n    Write-Status 'scheduled' '[2/4] Waiting for T3EX and its backend to close.' $step\n    if ($desktop.HasExited) { throw 'The confirmed T3EX process has already exited.' }\n    if (-not $desktop.CloseMainWindow()) { throw 'T3EX did not accept the restart request.' }\n    if (-not $desktop.WaitForExit(25000)) { throw 'T3EX did not exit. Close other windows or finish active work before retrying.' }\n    $closed = $true\n    $backend = Get-Process -Id $plan.backendPid -ErrorAction SilentlyContinue\n    if ($backend -and -not $backend.WaitForExit(12000)) { throw 'The T3EX backend did not shut down.' }\n  }\n  if (-not (Test-CurrentJob)) { throw 'This install attempt has been superseded.' }\n  $step = 'replace'\n  Write-Status 'scheduled' '[3/4] Replacing the archive and keeping a rollback copy.' $step\n  if ((Get-Digest $plan.archive) -ne $plan.originalHash) { throw 'T3EX changed after verification. The original archive was kept.' }\n  if (Test-Path -LiteralPath $plan.backup) { throw 'The rollback path already exists.' }\n  [IO.File]::Replace($plan.stage, $plan.archive, $plan.backup, $false)\n  $installed = $true\n  if ((Get-Digest $plan.archive) -ne $plan.stagedHash) { throw 'The installed archive failed verification.' }\n  $step = 'verify'\n  Write-Status 'installed' '[4/4] Restarting T3EX with its captured launch settings.' $step\n  if (-not $plan.offline) {\n    Start-Desktop\n    $restarted = $true\n    $deadline = [DateTime]::UtcNow.AddSeconds(35)\n    do {\n      Start-Sleep -Milliseconds 600\n      $result = [IO.File]::ReadAllText($plan.status) | ConvertFrom-Json\n    } while ($result.state -eq \"installed\" -and [DateTime]::UtcNow -lt $deadline)\n    if ($result.state -eq \"ready\") { Show-Step $result.message Green }\n    elseif ($result.state -eq \"error\") { Show-Step $result.message Red }\n    else { Show-Step \"Archive replaced. T3EX has not confirmed the result yet.\" Yellow }\n  }\n} catch {\n  $message = $_.Exception.Message\n  if ($installed -and -not $restarted -and -not $restartDispatched) {\n    try { Restore-Archive } catch { $message += ' Rollback needs attention. ' + $_.Exception.Message }\n  }\n  if (Test-CurrentJob) { Write-Status 'error' $message $step }\n  if ($closed -and -not $restarted -and -not $restartDispatched) {\n    try { Start-Desktop } catch { Show-Step $_.Exception.Message Red }\n  }\n  exit 1\n} finally {\n  if (Test-Path -LiteralPath $plan.stage) { Remove-Item -LiteralPath $plan.stage -Force }\n  if ($plan.token) { [IO.File]::Delete($PlanPath) }\n  if (-not $plan.offline) {\n    Write-Host \"Press Enter to close this window.\"\n    [Console]::ReadLine() | Out-Null\n    # The job result is already persisted. A clean console exit lets Terminal\n    # close its tab even when the installer reported a failure.\n    exit 0\n  }\n}\n";
 const HOOK_LAUNCHER = "param([Parameter(Mandatory=$true)][string]$WorkerPath,[Parameter(Mandatory=$true)][string]$PlanPath)\n$ErrorActionPreference = 'Stop'\n$exe = [IO.Path]::Combine($PSHOME, 'powershell.exe')\n$arguments = '-NoProfile -ExecutionPolicy RemoteSigned -File \"' + $WorkerPath + '\" \"' + $PlanPath + '\"'\n$shell = New-Object -ComObject Shell.Application\n$shell.ShellExecute($exe, $arguments, [IO.Path]::GetDirectoryName($WorkerPath), 'open', 1)\n";
 const HOOK_POSIX = "\"use strict\";\nconst fs = require(\"node:fs\");\nconst path = require(\"node:path\");\nconst { createHash } = require(\"node:crypto\");\nconst { execFileSync, spawn } = require(\"node:child_process\");\nconst readline = require(\"node:readline/promises\");\nconst { TextDecoder } = require(\"node:util\");\nif (process.argv[2] === \"--desktop-relaunch\") {\n  // This broker has its own session and no terminal handles. Launch context is\n  // passed in memory, and the broker exits as soon as the desktop is started.\n  process.once(\"message\", ({ executable, launch }) => {\n    const { argv0, args, env, cwd } = launch;\n    const desktop = spawn(executable, args, { argv0, cwd, env, stdio: \"ignore\", detached: true });\n    desktop.once(\"error\", (error) => process.send({ error: error.message }, () => process.exit(1)));\n    desktop.once(\"spawn\", () => {\n      desktop.unref();\n      process.send({ pid: desktop.pid }, () => process.exit(0));\n    });\n  });\n  return;\n}\n\nconst file = process.argv[2];\nlet job = JSON.parse(fs.readFileSync(file, \"utf8\"));\nconst pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));\nconst mac = process.platform === \"darwin\";\nlet step = \"launch\";\nlet swapped = false;\nlet closed = false;\nlet restarted = false;\nlet restartDispatched = false;\nlet launch;\n\nfunction current() {\n  return !job.token || JSON.parse(fs.readFileSync(job.activePlan, \"utf8\")).token === job.token;\n}\n\nfunction show(message, color = 36) {\n  process.stdout.write(\n    (process.stdout.isTTY ? \"\\x1b[\" + color + \"m\" : \"\") + message + (process.stdout.isTTY ? \"\\x1b[0m\" : \"\") + \"\\n\"\n  );\n}\n\nfunction report(state, message) {\n  if (!current()) throw new Error(\"This installer attempt was superseded.\");\n  const temp = job.status + \".worker\";\n  fs.writeFileSync(temp, JSON.stringify({ state, message, step, workerStarted: true, workerPid: process.pid }), {\n    mode: 0o600,\n  });\n  fs.renameSync(temp, job.status);\n  show(message, state === \"error\" ? 31 : 36);\n}\n\nasync function digest(file) {\n  const hash = createHash(\"sha256\");\n  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);\n  return hash.digest(\"hex\");\n}\n\nfunction running(pid) {\n  if (!pid) return false;\n  try {\n    process.kill(pid, 0);\n    return true;\n  } catch (e) {\n    if (e.code === \"ESRCH\") return false;\n    throw e;\n  }\n}\n\nasync function waitForExit(pid, ms) {\n  const deadline = Date.now() + ms;\n  while (running(pid) && Date.now() < deadline) await pause(250);\n  if (running(pid)) throw new Error(\"T3EX or its backend did not exit before the timeout.\");\n}\n\nfunction run(command, args) {\n  return execFileSync(command, args, { encoding: \"utf8\", timeout: 45000 }).trim();\n}\n\nfunction readMacLaunch(pid) {\n  // KERN_PROCARGS2 returns argc, the executable path, padding, argv and envp.\n  const bytes = execFileSync(\n    \"/usr/bin/ruby\",\n    [\n      \"-rfiddle\",\n      \"-e\",\n      `\n    call = Fiddle::Function.new(Fiddle::Handle::DEFAULT[\"sysctl\"],\n      [1, 4, 1, 1, 1, Fiddle::TYPE_SIZE_T], 4)\n    mib = [1, 49, Integer(ARGV.fetch(0))].pack(\"i!*\")\n    argmax = Integer(IO.popen([\"/usr/sbin/sysctl\", \"-n\", \"kern.argmax\"], &:read))\n    size = [argmax].pack(\"J\")\n    buffer = \"\\\\0\".b * argmax\n    abort \"Could not capture the macOS launch parameters.\" unless call.call(mib, 3, buffer, size, 0, 0) == 0\n    STDOUT.binmode\n    STDOUT.write(buffer.byteslice(0, size.unpack1(\"J\")))\n  `,\n      String(pid),\n    ],\n    { timeout: 5000, maxBuffer: 1024 * 1024, stdio: [\"ignore\", \"pipe\", \"ignore\"] }\n  );\n  const argc = bytes.readInt32LE(0);\n  const end = bytes.indexOf(0, 4);\n  if (argc < 1 || end < 4) throw new Error(\"macOS returned an incomplete T3EX launch.\");\n  let start = end + 1;\n  while (bytes[start] === 0) start++;\n  const items = splitLaunchBytes(bytes.subarray(start));\n  if (items.length < argc) throw new Error(\"macOS returned an incomplete T3EX argument list.\");\n  const cwd = execFileSync(\"/usr/sbin/lsof\", [\"-a\", \"-p\", String(pid), \"-d\", \"cwd\", \"-Fn0\"], { timeout: 5000 });\n  const cwdField = splitLaunchBytes(cwd).find((item) => item.startsWith(\"n/\"));\n  return {\n    executable: decodeLaunchBytes(bytes.subarray(4, end)),\n    args: items.slice(0, argc),\n    environment: items.slice(argc).filter(Boolean),\n    cwd: cwdField?.slice(1),\n  };\n}\n\nconst decoder = new TextDecoder(\"utf-8\", { fatal: true, ignoreBOM: true });\nconst decodeLaunchBytes = (bytes) => decoder.decode(bytes);\nfunction splitLaunchBytes(bytes) {\n  const fields = decodeLaunchBytes(bytes).split(\"\\0\");\n  if (fields.at(-1) === \"\") fields.pop();\n  return fields;\n}\n\nfunction captureLaunch(pid) {\n  const proc = \"/proc/\" + pid;\n  const details = mac\n    ? readMacLaunch(pid)\n    : {\n        executable: fs.realpathSync(proc + \"/exe\"),\n        args: splitLaunchBytes(fs.readFileSync(proc + \"/cmdline\")),\n        environment: splitLaunchBytes(fs.readFileSync(proc + \"/environ\")),\n        cwd: fs.realpathSync(proc + \"/cwd\"),\n      };\n  if (details.executable !== job.executable || !details.args[0] || !details.cwd)\n    throw new Error(\"Could not identify the running T3EX desktop launch.\");\n  const env = Object.create(null);\n  for (const entry of details.environment) {\n    const split = entry.indexOf(\"=\");\n    const name = entry.slice(0, split);\n    if (split <= 0 || Object.hasOwn(env, name)) throw new Error(\"Could not reproduce the T3EX environment.\");\n    env[name] = entry.slice(split + 1);\n  }\n  const [argv0, ...args] = details.args;\n  return { argv0, args, env, cwd: details.cwd };\n}\n\nasync function openApp() {\n  await new Promise((resolve, reject) => {\n    const broker = spawn(process.execPath, [__filename, \"--desktop-relaunch\"], {\n      env: { ...process.env, ELECTRON_RUN_AS_NODE: \"1\" },\n      detached: true,\n      stdio: [\"ignore\", \"ignore\", \"ignore\", \"ipc\"],\n    });\n    let result;\n    const timer = setTimeout(() => {\n      if (broker.connected) broker.disconnect();\n      reject(new Error(\"The desktop broker did not confirm the relaunch. The archive and backup were kept.\"));\n    }, 15000);\n    const fail = (error) => {\n      clearTimeout(timer);\n      reject(error);\n    };\n    broker.once(\"error\", fail);\n    broker.once(\"spawn\", () => {\n      restartDispatched = true;\n      broker.send({ executable: job.executable, launch }, (error) => {\n        if (error) fail(error);\n      });\n    });\n    broker.once(\"message\", (message) => {\n      result = message;\n    });\n    broker.once(\"exit\", () => {\n      clearTimeout(timer);\n      if (result?.pid) resolve();\n      else if (result?.error) {\n        restartDispatched = false;\n        reject(new Error(result.error));\n      } else reject(new Error(\"The desktop broker exited before confirming the relaunch.\"));\n    });\n  });\n}\n\nasync function confirmOperation() {\n  if (!process.stdin.isTTY) throw new Error(\"Open the installer in an interactive terminal.\");\n  step = \"confirm\";\n  report(\"scheduled\", \"Waiting for confirmation in the installer terminal.\");\n  show(\"Operation: \" + job.operation);\n  show(\"Archive to replace: \" + job.archive);\n  if (job.restoreSource) show(\"Restore from: \" + job.restoreSource);\n  show(\"Backup to create: \" + job.backup);\n  if (mac) show(\"Metadata backup: \" + job.backup + \".plist\");\n  show(\"Executable to restart: \" + job.executable);\n  show(\"Working directory: \" + launch.cwd);\n  show(\"1. Stage and verify the replacement archive.\");\n  show(\"2. Close T3EX and wait for its backend to exit.\");\n  show(\"3. Replace the archive and keep the previous one as a backup.\");\n  if (mac) show(\"   Update the bundle metadata, re-sign the bundle and verify the signature.\");\n  show(\"4. Relaunch with the captured arguments and environment, then verify the result.\");\n  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });\n  try {\n    const answer = await rl.question(\"Type YES to continue: \");\n    if (answer !== \"YES\") return false;\n    if (!current() || JSON.parse(fs.readFileSync(job.status, \"utf8\")).state !== \"scheduled\")\n      throw new Error(\"This installer attempt was superseded. Open the installer again.\");\n    return true;\n  } finally {\n    rl.close();\n  }\n}\n\nfunction sign() {\n  run(\"/usr/bin/codesign\", [\"--force\", \"--deep\", \"--sign\", \"-\", job.bundle]);\n  run(\"/usr/bin/codesign\", [\"--verify\", \"--deep\", \"--strict\", job.bundle]);\n}\n\nasync function install() {\n  if (!current()) return;\n  show(\"T3 Orchestrator installer\");\n  if (!job.offline) {\n    launch = captureLaunch(job.desktopPid);\n    if (!(await confirmOperation())) {\n      report(\"cancelled\", \"Archive operation cancelled.\");\n      return;\n    }\n  }\n  step = \"prepare\";\n  report(\"scheduled\", \"[1/4] Preparing and verifying the archive.\");\n  if (job.moduleUrl) {\n    const bundled = await import(job.moduleUrl);\n    await bundled.prepareExternalArchive(file);\n    job = JSON.parse(fs.readFileSync(file, \"utf8\"));\n  }\n  if ((await digest(job.stage)) !== job.stagedHash) throw new Error(\"The staged archive failed verification.\");\n  if (!job.offline) {\n    step = \"close\";\n    report(\"scheduled\", \"[2/4] Closing T3EX and waiting for its backend.\");\n    if (mac) {\n      run(\"/usr/bin/codesign\", [\"--verify\", \"--deep\", \"--strict\", job.bundle]);\n      const main = run(\"/bin/ps\", [\"-p\", String(job.desktopPid), \"-o\", \"comm=\"]);\n      if (main !== job.executable)\n        throw new Error(\"Could not confirm the T3EX desktop process. Launch T3EX normally and retry.\");\n      run(\"/usr/bin/osascript\", [\"-e\", 'tell application id \"local.t3-extensions.app\" to quit']);\n    } else {\n      if (fs.realpathSync(\"/proc/\" + job.desktopPid + \"/exe\") !== job.executable) {\n        throw new Error(\"Could not confirm the T3EX desktop process. Launch T3EX normally and retry.\");\n      }\n      process.kill(job.desktopPid, \"SIGTERM\");\n    }\n    await waitForExit(job.desktopPid, 25000);\n    closed = true;\n    await waitForExit(job.backendPid, 15000);\n  }\n  step = \"replace\";\n  report(\"scheduled\", \"[3/4] Replacing the archive and saving a rollback copy.\");\n  if ((await digest(job.archive)) !== job.originalHash) throw new Error(\"T3EX changed after verification.\");\n  if (mac && !job.offline) fs.copyFileSync(job.plist, job.backup + \".plist\", fs.constants.COPYFILE_EXCL);\n  fs.copyFileSync(job.archive, job.backup, fs.constants.COPYFILE_EXCL);\n  fs.chmodSync(job.stage, fs.statSync(job.archive).mode & 0o777);\n  fs.renameSync(job.stage, job.archive);\n  swapped = true;\n  if ((await digest(job.archive)) !== job.stagedHash) throw new Error(\"The installed archive failed verification.\");\n  if (mac && !job.offline) {\n    run(\"/usr/libexec/PlistBuddy\", [\n      \"-c\",\n      \"Set :ElectronAsarIntegrity:Resources/app.asar:hash \" + job.headerHash,\n      job.plist,\n    ]);\n    sign();\n  }\n  step = \"verify\";\n  report(\"installed\", \"[4/4] Restarting T3EX with its captured launch settings.\");\n  if (job.offline) return;\n  await openApp();\n  restarted = true;\n  const deadline = Date.now() + 35000;\n  do {\n    await pause(600);\n    const result = JSON.parse(fs.readFileSync(job.status, \"utf8\"));\n    if (result.state === \"ready\") {\n      show(result.message, 32);\n      return;\n    }\n    if (result.state === \"error\") {\n      show(result.message, 31);\n      return;\n    }\n  } while (Date.now() < deadline);\n  show(\"Archive replaced. T3EX has not confirmed the result yet.\", 33);\n}\n\ninstall()\n  .catch(async (error) => {\n    let message = error.message;\n    if (swapped && !restarted && !restartDispatched) {\n      try {\n        if ((await digest(job.backup)) !== job.originalHash) throw new Error(\"Backup verification failed.\");\n        fs.renameSync(job.backup, job.archive);\n        if (mac && !job.offline) {\n          fs.renameSync(job.backup + \".plist\", job.plist);\n          sign();\n        }\n      } catch (rollback) {\n        message += \" Rollback needs attention. \" + rollback.message;\n      }\n    }\n    if (current()) report(\"error\", message);\n    if (closed && !restarted && !restartDispatched) await openApp().catch((e) => show(e.message, 31));\n    process.exitCode = 1;\n  })\n  .finally(async () => {\n    fs.rmSync(job.stage, { force: true });\n    if (job.token) fs.rmSync(file, { force: true });\n    if (!job.offline && process.stdin.isTTY) {\n      const rl = readline.createInterface({ input: process.stdin, output: process.stdout });\n      try {\n        await rl.question(\"Press Enter to close this window.\");\n      } finally {\n        rl.close();\n      }\n    }\n  });\n";
+const ROLE_HOOK = "// T3 Orchestrator role hook for Claude Code and Codex.\n// Argument: the t3x-server folder. It must never break a session: any problem means no output.\n\"use strict\";\nconst fs = require(\"node:fs\");\nconst path = require(\"node:path\");\nconst crypto = require(\"node:crypto\");\n\nconst read = (file) => JSON.parse(fs.readFileSync(file, \"utf8\"));\nconst hash = (value) => crypto.createHash(\"sha256\").update(value).digest(\"hex\");\nconst nativeSubagentTools = new Set([\"Agent\", \"Task\", \"spawn_agent\"]);\n\nfunction savedRecord(server) {\n  const threadId = process.env.T3CODE_THREAD_ID;\n  if (!threadId) return null;\n  const environmentId = fs.readFileSync(path.join(server, \"..\", \"environment-id\"), \"utf8\").trim();\n  const name = hash(JSON.stringify([environmentId, threadId])) + \".json\";\n  try {\n    return read(path.join(server, \"delegation-policy\", name));\n  } catch (error) {\n    if (error.code === \"ENOENT\") return null;\n    throw error;\n  }\n}\n\nfunction rules(record) {\n  const roles = Object.entries(record.isDefault ? {} : record.roles ?? {})\n    .filter(([name, targets]) => targets.length && name !== \"Orchestrator\" && name !== \"Quick\")\n    .map(([name]) => \"[\" + name + \"]\");\n  return [\n    \"Your T3 Orchestrator role is Orchestrator. These rules are mandatory until you are told the role changed.\",\n    \"1. Coordinate; do not implement. Delegate implementation, broad investigation and review with the T3 \" +\n      \"`delegate_task` tool. Do only trivial lookups and one-line fixes yourself.\",\n    \"2. Start every delegated task title with the exact role in square brackets.\" +\n      (roles.length ? \" Configured roles: \" + roles.join(\", \") + \".\" : \" For example [Build] or [Code Reviewer].\"),\n    \"3. Do not use your provider's native subagent tool; it skips the preset's model and effort routing.\",\n    \"4. Give each task its scope, acceptance criteria and how to verify it. Check the result before you report it.\",\n    \"5. If `delegate_task` is unavailable, tell the user instead of doing the delegated work yourself.\",\n    \"An explicit instruction from the user overrides these rules.\",\n  ].join(\"\\n\");\n}\n\nconst withdrawn = \"Your T3 Orchestrator role is no longer Orchestrator. Stop applying the Orchestrator rules.\";\n\nfunction main(server, input) {\n  const event = input.hook_event_name;\n  const record = savedRecord(server);\n  const active = record?.selection?.role === \"orchestrator\";\n\n  if (event === \"PreToolUse\") {\n    if (!active || record.isDefault || !nativeSubagentTools.has(input.tool_name)) return null;\n    // Claude's web-fetch agent stands in for a fetch tool rather than delegating work.\n    if (input.tool_input?.subagent_type === \"web-fetch\") return null;\n    return {\n      permissionDecision: \"deny\",\n      permissionDecisionReason:\n        \"This thread's role is Orchestrator with a named preset. Use the T3 delegate_task tool with a \" +\n        \"[Role] title prefix so the preset chooses the model and effort.\",\n    };\n  }\n  if (event !== \"SessionStart\" && event !== \"UserPromptSubmit\") return null;\n\n  const folder = path.join(server, \"role-hook-state\");\n  const marker = path.join(folder, hash(String(input.session_id)));\n  const told = fs.existsSync(marker);\n  if (active) {\n    // Session start repeats the rules on purpose: compaction may have dropped them.\n    if (event === \"UserPromptSubmit\" && told) return null;\n    fs.mkdirSync(folder, { recursive: true });\n    fs.writeFileSync(marker, \"\");\n    return { additionalContext: rules(record) };\n  }\n  if (!told) return null;\n  fs.rmSync(marker, { force: true });\n  return { additionalContext: withdrawn };\n}\n\nlet text = \"\";\nprocess.stdin.setEncoding(\"utf8\");\nprocess.stdin.on(\"data\", (chunk) => (text += chunk));\nprocess.stdin.on(\"end\", () => {\n  try {\n    const input = JSON.parse(text);\n    const output = main(process.argv[2], input);\n    if (output)\n      process.stdout.write(\n        JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name, ...output } })\n      );\n  } catch {\n    // Stay silent.\n  }\n});\n";
+// Installs the role hook into provider configuration. Packaged into server.mjs, so
+// every import uses its own name to avoid clashing with the other server sources.
+import roleFs from "node:fs";
+import rolePath from "node:path";
+import roleOs from "node:os";
+import { execFileSync as roleExec } from "node:child_process";
+import { isDeepStrictEqual as roleSame } from "node:util";
+
+const roleScriptName = "t3-orchestrator-role-hook.cjs";
+const roleDrivers = {
+  claudeAgent: {
+    home: (env) => env.CLAUDE_CONFIG_DIR || rolePath.join(roleOs.homedir(), ".claude"),
+    file: "settings.json",
+    subagents: "Agent|Task",
+  },
+  codex: {
+    home: (env) => env.CODEX_HOME || rolePath.join(roleOs.homedir(), ".codex"),
+    file: "hooks.json",
+    subagents: "spawn_agent|Agent",
+  },
+};
+
+function roleNode() {
+  try {
+    roleExec("node", ["--version"], { stdio: "ignore", windowsHide: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function roleHooks(t3x, script, { env = process.env, nodeAvailable = roleNode } = {}) {
+  const scriptPath = rolePath.join(t3x.dataDir, roleScriptName);
+  const serverDir = rolePath.resolve(t3x.dataDir, "../..");
+  const slashes = (value) => value.replaceAll("\\", "/");
+  const command = `node "${slashes(scriptPath)}" "${slashes(serverDir)}"`;
+  const ours = (hook) => typeof hook?.command === "string" && hook.command.includes(roleScriptName);
+
+  function expected(driver) {
+    const hooks = [{ type: "command", command, timeout: 10 }];
+    return {
+      SessionStart: { hooks },
+      UserPromptSubmit: { hooks },
+      PreToolUse: { matcher: roleDrivers[driver].subagents, hooks },
+    };
+  }
+
+  const configFile = (driver) => rolePath.join(roleDrivers[driver].home(env), roleDrivers[driver].file);
+
+  function load(file) {
+    let text;
+    try {
+      text = roleFs.readFileSync(file, "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT") return {};
+      throw error;
+    }
+    let value;
+    try {
+      value = JSON.parse(text.replace(/^\uFEFF/, ""));
+    } catch {
+      throw new Error(file + " is not valid JSON. Fix it before changing hooks.");
+    }
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      throw new Error(file + " is not valid JSON settings. Fix it before changing hooks.");
+    return value;
+  }
+
+  function ownGroups(config, event) {
+    const groups = Array.isArray(config.hooks?.[event]) ? config.hooks[event] : [];
+    return groups
+      .map((group, index) => ({ group, index }))
+      .filter(({ group }) => group?.hooks?.some(ours));
+  }
+
+  // A provider instance may point at its own home folder, which this installer does not edit.
+  function customHomes() {
+    try {
+      const settings = load(rolePath.resolve(t3x.dataDir, "../../../settings.json"));
+      return new Set(Object.entries(settings.providerInstances ?? {})
+        .filter(([, instance]) => instance?.config?.homePath)
+        .map(([id]) => id));
+    } catch (error) {
+      t3x.log(error.message);
+      return new Set();
+    }
+  }
+
+  // Codex skips a new hook until the user approves it in /hooks.
+  function approved(file, groups) {
+    let config;
+    try {
+      config = roleFs.readFileSync(rolePath.join(rolePath.dirname(file), "config.toml"), "utf8");
+    } catch {
+      return false;
+    }
+    return groups.every(([event, index]) => {
+      const key = file + ":" + event.replace(/(?!^)([A-Z])/g, "_$1").toLowerCase() + ":" + index + ":";
+      const start = config.indexOf(key);
+      if (start < 0) return false;
+      const section = config.slice(start, (config.indexOf("\n[", start) + 1 || config.length + 1) - 1);
+      return section.includes("trusted_hash") && !/^enabled\s*=\s*false/m.test(section);
+    });
+  }
+
+  function inspect(driver) {
+    const file = configFile(driver);
+    let config;
+    try {
+      config = load(file);
+    } catch (error) {
+      return { state: "invalid", file, message: error.message };
+    }
+    const wanted = expected(driver);
+    const found = Object.keys(wanted).map((event) => [event, ownGroups(config, event)]);
+    if (found.every(([, groups]) => !groups.length)) return { state: "missing", file };
+    let current = "";
+    try {
+      current = roleFs.readFileSync(scriptPath, "utf8");
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    const matches = current === script && found.every(
+      ([event, groups]) => groups.length === 1 && roleSame(groups[0].group, wanted[event]));
+    if (!matches) return { state: "outdated", file };
+    return {
+      state: "installed", file,
+      ...(driver === "codex"
+        ? { needsApproval: !approved(file, found.map(([event, groups]) => [event, groups[0].index])) }
+        : {}),
+    };
+  }
+
+  function describe({ instanceId, driver }, custom) {
+    if (!Object.hasOwn(roleDrivers, driver)) return { instanceId, driver, state: "unsupported" };
+    if (custom.has(instanceId)) return { instanceId, driver, state: "custom" };
+    return { instanceId, driver, ...inspect(driver) };
+  }
+
+  function write(file, text) {
+    roleFs.mkdirSync(rolePath.dirname(file), { recursive: true });
+    // Follow a linked settings file instead of replacing the link.
+    const target = roleFs.existsSync(file) ? roleFs.realpathSync(file) : file;
+    const temp = target + "." + process.pid + ".t3o.tmp";
+    const mode = roleFs.existsSync(target) ? roleFs.statSync(target).mode : 0o600;
+    try {
+      roleFs.writeFileSync(temp, text, { mode });
+      roleFs.renameSync(temp, target);
+    } finally {
+      roleFs.rmSync(temp, { force: true });
+    }
+  }
+
+  function change(driver, install) {
+    const file = configFile(driver);
+    const config = load(file);
+    const hooks = { ...config.hooks };
+    for (const [event, group] of Object.entries(expected(driver))) {
+      const others = (Array.isArray(hooks[event]) ? hooks[event] : [])
+        .map((item) => item?.hooks?.some(ours)
+          ? { ...item, hooks: item.hooks.filter((hook) => !ours(hook)) } : item)
+        .filter((item) => !Array.isArray(item?.hooks) || item.hooks.length);
+      if (install) others.push(group);
+      if (others.length) hooks[event] = others;
+      else delete hooks[event];
+    }
+    const next = { ...config, hooks };
+    if (!Object.keys(hooks).length) delete next.hooks;
+    if (roleFs.existsSync(file) && !roleFs.existsSync(file + ".t3o.bak"))
+      roleFs.copyFileSync(file, file + ".t3o.bak");
+    if (install) write(scriptPath, script);
+    write(file, JSON.stringify(next, null, 2) + "\n");
+  }
+
+  return {
+    async status({ providers = [] } = {}) {
+      const custom = customHomes();
+      return providers.map((provider) => describe(provider, custom));
+    },
+    async apply({ providers = [], instanceId, action }) {
+      const provider = providers.find((item) => item.instanceId === instanceId);
+      if (!provider) throw new Error("Choose a provider from the list.");
+      const { state } = describe(provider, customHomes());
+      if (state === "unsupported" || state === "custom")
+        throw new Error("The role hook cannot be managed for this provider.");
+      if (!["install", "uninstall"].includes(action)) throw new Error("Unknown hook action.");
+      if (action === "install" && !nodeAvailable())
+        throw new Error("Node.js was not found on PATH. Install it, restart T3 Code, then try again.");
+      change(provider.driver, action === "install");
+      return describe(provider, customHomes());
+    },
+  };
+}
+
+
+
 const threadOptionIds = new Set(["agent", "role", "cyberAccessProgram"]);
 const modes = {
   builder: { label: "Build", interaction: "default" },
@@ -1340,6 +1537,9 @@ export function activate(t3x) {
   const mobile = mobileBridge(t3x);
   t3x.handle("mobile.catalog", mobile.publish);
   if (t3x.delegation) globalThis[mobileKey] = mobile;
+  const hooks = roleHooks(t3x, ROLE_HOOK);
+  t3x.handle("roleHooks.status", (request) => hooks.status(request));
+  t3x.handle("roleHooks.apply", (request) => hooks.apply(request));
   void patcher.resume().catch((error) => t3x.log(error.message));
   t3x.handle("delegation.status", async (scope) => {
     if (!t3x.delegation) return { version: 0 };

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.18.0
+
+- Add an Orchestrator role hook for Claude and Codex. Selecting the Orchestrator role now gives the thread its rules at start, resume and compaction, and when the role changes. With a named preset it also blocks the native subagent tool, so delegation follows the preset.
+- Add an **Orchestrator role hook** card to Settings. It lists your providers, shows whether the hook is installed and matches this version, and offers Install, Repair or Uninstall. Your other settings and hooks are kept.
+- Restore subagent and session effort labels on T3 Code 0.1.18. Labels no longer depend on minified component names, and delegated subagents take their effort from the child thread.
+
+After updating, open Orchestrator Settings, select **Install** for Claude or Codex, and start a new thread. The hook needs Node.js on `PATH` and the T3EX routing hook. Codex also needs you to approve it with `/hooks`. The Codex path and the new labels and card inside the T3 app are covered by tests but were not exercised live.
+
 ## v0.17.6
 
 - Update the full-catalog Antigravity preset with Neon for orchestration and planning, Carbon for independent review, Helium for coding and lookup, and Hydrogen for documentation. Every role group has an ordered fallback. Review falls back to Opus 5.5 Max where the Antigravity catalog offers it.

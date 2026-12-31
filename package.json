@@ -1,6 +1,6 @@
 {
   "name": "t3-orchestrator",
-  "version": "0.17.9",
+  "version": "0.18.0",
   "private": true,
   "license": "MIT",
   "scripts": {
