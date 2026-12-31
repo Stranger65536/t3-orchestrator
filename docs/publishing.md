@@ -33,7 +33,7 @@ Only files listed by the manifest are installed through the Community button. Do
 
 ## Automatic releases
 
-A pull request merged into `main` starts verification on GitHub-hosted Windows, Linux ARM64, and macOS Intel runners. The publisher in the private CI repository periodically checks for a successful verification run on the merge commit. Its Oracle runner verifies the release against a stock T3EX archive, pushes the version commit and annotated tag together, and publishes the ZIP and checksum with GitHub-generated notes.
+A pull request merged into `main` starts verification on GitHub-hosted Windows, Linux ARM64, and macOS Intel runners. The publisher in the private CI repository periodically checks for a successful verification run on the merge commit. Its Oracle runner verifies the release against a stock T3EX archive, pushes the version commit and annotated tag together, and publishes the ZIP and checksum with GitHub-generated notes. A merge that sets a version above the latest tag is released under that version; otherwise the publisher uses the next patch.
 
 The Oracle runner reads the stock archive from `/opt/t3o-release-inputs/t3ex-0.1.18-server.asar`. Keep the archive at that path readable by the runner and replace it when the supported backend fingerprint changes. In the private CI repository, **Run workflow** rehearses packaging by default.
 
