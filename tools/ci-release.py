@@ -97,7 +97,7 @@ def main(stock):
         command("git", "add", "--", "plugin.json", "package.json", "README.md", "server.mjs")
         command("git", "-c", "user.name=github-actions[bot]", "-c",
                 "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                "commit", "-m", f"Release {tag}")
+                "commit", "--allow-empty", "-m", f"Release {tag}")  # empty when the merge set the version
         command("git", "-c", "user.name=github-actions[bot]", "-c",
                 "user.email=41898282+github-actions[bot]@users.noreply.github.com",
                 "tag", "-a", tag, "-m", f"T3 Orchestrator {tag}")
