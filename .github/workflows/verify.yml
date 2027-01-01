@@ -7,7 +7,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04-arm, macos-15-intel]
+        # Linux ARM64 and macOS Intel are tested by the private CI workflow.
+        # Publishing requires this workflow to succeed for each push to main.
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
